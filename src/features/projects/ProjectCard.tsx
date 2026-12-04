@@ -1,7 +1,7 @@
 import { Link, useMatch, useNavigate } from 'react-router-dom';
 import type { CSSProperties } from 'react';
 import {
-  Archive, ArchiveRestore, CalendarDays, MoreVertical, Pencil, Trash2, UserPlus, Users,
+  Archive, ArchiveRestore, CalendarDays, FolderKanban, MoreVertical, Pencil, Trash2, UserPlus, Users,
 } from 'lucide-react';
 import { projectProgress, useApp, userById } from '../../store/AppContext';
 import { Button } from '../../components/ui/button';
@@ -52,14 +52,17 @@ export function ProjectCard({
       className="workspace-project-card card-hover cursor-pointer"
       style={{ '--project-color': project.color } as CSSProperties}
     >
-      <CardContent className="flex flex-col gap-3 p-5 pt-4">
+      <CardContent className="flex flex-col gap-4 p-5">
         <div className="flex items-start justify-between gap-2">
-          <div className="min-w-0">
-            <h3 className="truncate text-lg font-semibold tracking-tight"><Link to={`${projectBase}/${project.id}`} onClick={(e) => e.stopPropagation()} className="hover:text-primary">{project.name}</Link></h3>
-            <div className="mt-1.5 flex flex-wrap items-center gap-1.5">
-              <Badge tone="muted">{project.code}</Badge>
-              <ProjectStatusBadge status={project.status} />
-              <PriorityBadge priority={project.priority} showDot />
+          <div className="flex min-w-0 items-start gap-3">
+            <span className="workspace-project-mark" aria-hidden="true"><FolderKanban className="h-[18px] w-[18px]" /></span>
+            <div className="min-w-0">
+              <h3 className="line-clamp-2 break-words text-lg font-semibold leading-snug tracking-tight"><Link to={`${projectBase}/${project.id}`} onClick={(e) => e.stopPropagation()} className="hover:text-primary">{project.name}</Link></h3>
+              <div className="mt-1.5 flex flex-wrap items-center gap-1.5">
+                <Badge tone="muted">{project.code}</Badge>
+                <ProjectStatusBadge status={project.status} />
+                <PriorityBadge priority={project.priority} showDot />
+              </div>
             </div>
           </div>
           {(canEdit || deleteMode !== 'none') && (

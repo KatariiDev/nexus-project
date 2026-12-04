@@ -1,5 +1,5 @@
 import { useMemo } from 'react';
-import { useNavigate } from 'react-router-dom';
+import { Link, useNavigate } from 'react-router-dom';
 import {
   Area,
   AreaChart,
@@ -15,6 +15,7 @@ import {
 import {
   AlertTriangle,
   ArrowRight,
+  CalendarDays,
   CheckCircle2,
   FolderKanban,
   ListTodo,
@@ -38,10 +39,10 @@ import { visibleProjects } from '../../lib/roles';
 import { cn, workloadFromOpenCount } from '../../lib/utils';
 
 const PIE_COLORS: Record<TaskStatus, string> = {
-  todo: '#94A3B8',
-  in_progress: '#208172',
-  in_review: '#F59E0B',
-  done: '#22C55E',
+  todo: 'var(--chart-neutral)',
+  in_progress: 'var(--chart-active)',
+  in_review: 'var(--chart-warning)',
+  done: 'var(--chart-success)',
 };
 
 const DUE_TONE_CLASS: Record<string, string> = {
@@ -183,30 +184,37 @@ export function DashboardPage() {
     { label: 'Quá hạn', value: stats.overdueTasks, icon: <AlertTriangle className="h-5 w-5" />, iconClass: 'bg-destructive/10 text-destructive' },
     { label: 'Tỷ lệ hoàn thành', value: `${stats.completionRate}%`, icon: <TrendingUp className="h-5 w-5" />, iconClass: 'bg-warning/10 text-warning' },
   ];
+  const myOpenTasks = visibleTasks.filter((task) => task.status !== 'done' && task.assigneeIds.includes(user.id)).length;
 
   return (
     <div className="flex flex-col gap-5">
       {/* Header */}
-      <div className="workspace-overview">
+      <section className="workspace-overview" aria-labelledby="workspace-overview-title">
         <div>
-          <p className="mb-2 text-sm text-muted-foreground">{todayLong()}</p>
-          <h1 className="workspace-title">{greeting(user.name)}</h1>
+          <p className="workspace-overview-date mb-3 flex items-center gap-2 text-sm font-medium">
+            <CalendarDays className="h-4 w-4 shrink-0" aria-hidden="true" /> {todayLong()}
+          </p>
+          <h1 id="workspace-overview-title" className="workspace-title">{greeting(user.name)}</h1>
         </div>
-        <Button variant="outline" onClick={() => navigate('/user/my-tasks')}>
-          Công việc của tôi <ArrowRight className="h-4 w-4" />
-        </Button>
-      </div>
+        <div className="workspace-overview-task">
+          <p className="workspace-stat-value">{myOpenTasks}</p>
+          <p className="workspace-overview-date text-sm">Việc của bạn chưa hoàn thành</p>
+          <Link to="/user/my-tasks" className="workspace-overview-link mt-1 text-sm">
+            Công việc của tôi <ArrowRight className="h-4 w-4" aria-hidden="true" />
+          </Link>
+        </div>
+      </section>
 
       {/* Stat cards */}
-      <div className="grid grid-cols-2 gap-4 md:grid-cols-3 xl:grid-cols-5">
+      <div className="workspace-dashboard-metrics grid grid-cols-2 gap-4 md:grid-cols-3 xl:grid-cols-5">
         {statCards.map((s) => (
-          <Card key={s.label}>
-            <CardContent className="flex h-full flex-col items-start gap-3 p-4">
-              <span className={cn('flex h-10 w-10 shrink-0 items-center justify-center rounded-lg', s.iconClass)}>{s.icon}</span>
-              <div className="min-w-0">
-                <p className="text-xs font-medium text-muted-foreground">{s.label}</p>
-                <p className="workspace-stat-value mt-1">{s.value}</p>
+          <Card key={s.label} className="workspace-metric-card">
+            <CardContent className="flex h-full flex-col items-start justify-between gap-4 p-4 sm:p-5">
+              <div className="flex w-full items-start justify-between gap-1.5">
+                <p className="text-sm font-medium leading-snug text-muted-foreground">{s.label}</p>
+                <span className={cn('flex h-8 w-8 shrink-0 items-center justify-center rounded-lg [&>svg]:h-4 [&>svg]:w-4', s.iconClass)}>{s.icon}</span>
               </div>
+              <p className="workspace-stat-value">{s.value}</p>
             </CardContent>
           </Card>
         ))}
