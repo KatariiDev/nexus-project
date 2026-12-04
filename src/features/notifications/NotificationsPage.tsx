@@ -64,7 +64,7 @@ export function NotificationsPage() {
       );
       return;
     }
-    navigate(`/user/projects/${task.projectId}`, { state: { tab: 'tasks' } });
+    navigate(`${canAccessAdmin(me.role, me.isSuperAdmin) ? '/admin' : '/user'}/projects/${task.projectId}?tab=tasks`);
     openTask(task.id);
   };
 
@@ -93,7 +93,7 @@ export function NotificationsPage() {
     }
     // Thông báo xin tham gia dự án: tới chi tiết dự án, mở thẳng tab Hoạt động.
     if (n.kind === 'member' && /^\/user\/projects\/[^/?#]+$/.test(n.link)) {
-      navigate(n.link, { state: { tab: 'activity' } });
+      navigate(`${n.link}?tab=activity`);
       return;
     }
     navigate(n.link);

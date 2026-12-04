@@ -30,6 +30,7 @@ export interface Workspace {
 
 export interface Project {
   id: string;
+  workspaceId?: string;
   code: string;
   name: string;
   description: string;
@@ -46,6 +47,8 @@ export interface Project {
   updatedAt: string;
 }
 
+export type TaskResponse = { status: 'accepted' | 'declined'; reason?: string; at?: string };
+
 export interface Task {
   id: string;
   code: string;
@@ -55,6 +58,7 @@ export interface Task {
   status: TaskStatus;
   priority: Priority;
   assigneeIds: string[];
+  responses?: Record<string, TaskResponse>;
   creatorId: string;
   watcherIds: string[];
   startDate?: string;

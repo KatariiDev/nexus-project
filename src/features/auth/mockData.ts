@@ -37,7 +37,7 @@ export function createMockWorkspaceBundle(userName = 'Dev Admin', userEmail = 'd
     },
     {
       id: 'usr-member-02',
-      name: 'Nguyá»n VÄn Minh',
+      name: 'Nguyễn Văn Minh',
       email: 'minh.nguyen@nexus.internal',
       title: 'Frontend Engineer',
       role: 'member',
@@ -47,7 +47,7 @@ export function createMockWorkspaceBundle(userName = 'Dev Admin', userEmail = 'd
     },
     {
       id: 'usr-member-03',
-      name: 'Tráº§n Thá» Thu Tháº£o',
+      name: 'Trần Thị Thu Thảo',
       email: 'thao.tran@nexus.internal',
       title: 'UI/UX Designer',
       role: 'member',
@@ -57,7 +57,7 @@ export function createMockWorkspaceBundle(userName = 'Dev Admin', userEmail = 'd
     },
     {
       id: 'usr-member-04',
-      name: 'LÃª HoÃ ng Nam',
+      name: 'Lê Hoàng Nam',
       email: 'nam.le@nexus.internal',
       title: 'Backend & DevOps',
       role: 'member',
@@ -74,15 +74,15 @@ export function createMockWorkspaceBundle(userName = 'Dev Admin', userEmail = 'd
     { id: 'lbl-docs', name: 'docs', color: '#16A34A' },
     { id: 'lbl-backend', name: 'backend', color: '#0284C7' },
     { id: 'lbl-frontend', name: 'frontend', color: '#0891B2' },
-    { id: 'lbl-urgent', name: 'kháº©n cáº¥p', color: '#F97316' },
+    { id: 'lbl-urgent', name: 'khẩn cấp', color: '#F97316' },
   ];
 
   const projects: Project[] = [
     {
       id: 'prj-nexus-core',
       code: 'NEX-CORE',
-      name: 'Há» thá»ng Quáº£n lÃ½ Dá»± Ã¡n Nexus',
-      description: 'Ná»n táº£ng quáº£n lÃ½ dá»± Ã¡n mÃ´ hÃ¬nh startup cÃ´ng nghá»: Kanban, Gantt, BÃ¡o cÃ¡o thá»i gian thá»±c.',
+      name: 'Hệ thống Quản lý Dự án Nexus',
+      description: 'Nền tảng quản lý dự án mô hình startup công nghệ: Kanban, Gantt, Báo cáo thời gian thực.',
       status: 'active',
       priority: 'high',
       startDate: '2026-10-01T00:00:00',
@@ -99,7 +99,7 @@ export function createMockWorkspaceBundle(userName = 'Dev Admin', userEmail = 'd
       id: 'prj-discord-bot',
       code: 'DISCORD-GATE',
       name: 'Discord Gatekeeper & Webhook Bot',
-      description: 'TÃ­ch há»£p xÃ¡c thá»±c thÃ nh viÃªn server Discord ná»i bá», tá»± Äá»ng cáº¥p quyá»n vÃ  thÃ´ng bÃ¡o tiáº¿n Äá».',
+      description: 'Tích hợp xác thực thành viên server Discord nội bộ, tự động cấp quyền và thông báo tiến độ.',
       status: 'active',
       priority: 'urgent',
       startDate: '2026-10-10T00:00:00',
@@ -116,7 +116,7 @@ export function createMockWorkspaceBundle(userName = 'Dev Admin', userEmail = 'd
       id: 'prj-mobile-app',
       code: 'NEX-MOBILE',
       name: 'Nexus Mobile Companion App',
-      description: 'á»¨ng dá»¥ng di Äá»ng iOS/Android cho thÃ nh viÃªn theo dÃµi thÃ´ng bÃ¡o vÃ  trao Äá»i nhanh.',
+      description: 'Ứng dụng di động iOS/Android cho thành viên theo dõi thông báo và trao đổi nhanh.',
       status: 'planning',
       priority: 'medium',
       startDate: '2026-11-01T00:00:00',
@@ -135,8 +135,8 @@ export function createMockWorkspaceBundle(userName = 'Dev Admin', userEmail = 'd
     {
       id: 'tsk-01',
       code: 'NEX-101',
-      title: 'TÃ­ch há»£p giao diá»n Halloween Login vÃ o há» thá»ng',
-      description: 'Chuyá»n template_login sang React, bá» sung ÄÄng nháº­p Discord kiá»m tra server member vÃ  fallback tÃ i khoáº£n dev.',
+      title: 'Tích hợp giao diện Halloween Login vào hệ thống',
+      description: 'Chuyển template_login sang React, bổ sung đăng nhập Discord kiểm tra server member và fallback tài khoản dev.',
       projectId: 'prj-nexus-core',
       status: 'done',
       priority: 'urgent',
@@ -155,8 +155,8 @@ export function createMockWorkspaceBundle(userName = 'Dev Admin', userEmail = 'd
     {
       id: 'tsk-02',
       code: 'NEX-102',
-      title: 'XÃ¢y dá»±ng Discord Server Gatekeeper Guard',
-      description: 'Kiá»m tra quyá»n thÃ nh viÃªn server Discord thÃ´ng qua Discord OAuth guilds scope.',
+      title: 'Xây dựng Discord Server Gatekeeper Guard',
+      description: 'Kiểm tra quyền thành viên server Discord thông qua Discord OAuth guilds scope.',
       projectId: 'prj-discord-bot',
       status: 'in_progress',
       priority: 'high',
@@ -174,8 +174,8 @@ export function createMockWorkspaceBundle(userName = 'Dev Admin', userEmail = 'd
     {
       id: 'tsk-03',
       code: 'NEX-103',
-      title: 'HoÃ n thiá»n thiáº¿t káº¿ Dark Mode & Hiá»u á»©ng Flashlight',
-      description: 'Kiá»m thá»­ cháº¿ Äá» ban ÄÃªm Halloween, con sÃ³i hÃº trÃªn Äá»nh nÃºi vÃ  nhá»n bÃ² theo trá» chuá»t.',
+      title: 'Hoàn thiện thiết kế Dark Mode & Hiệu ứng Flashlight',
+      description: 'Kiểm thử chế độ ban đêm Halloween, con sói hú trên đỉnh núi và nhện bò theo trỏ chuột.',
       projectId: 'prj-nexus-core',
       status: 'in_review',
       priority: 'medium',
@@ -193,8 +193,8 @@ export function createMockWorkspaceBundle(userName = 'Dev Admin', userEmail = 'd
     {
       id: 'tsk-04',
       code: 'NEX-104',
-      title: 'Cáº¥u hÃ¬nh Supabase Migration & RLS Policies',
-      description: 'Äáº£m báº£o cÃ¡c báº£ng profiles, projects, tasks tuÃ¢n thá»§ ÄÃºng Row Level Security cho tá»«ng thÃ nh viÃªn workspace.',
+      title: 'Cấu hình Supabase Migration & RLS Policies',
+      description: 'Đảm bảo các bảng profiles, projects, tasks tuân thủ đúng Row Level Security cho từng thành viên workspace.',
       projectId: 'prj-nexus-core',
       status: 'todo',
       priority: 'high',
@@ -211,12 +211,12 @@ export function createMockWorkspaceBundle(userName = 'Dev Admin', userEmail = 'd
   ];
 
   const checklists: ChecklistItem[] = [
-    { id: 'chk-01', taskId: 'tsk-01', title: 'Chuyá»n Äá»i CSS sang Vite', done: true },
-    { id: 'chk-02', taskId: 'tsk-01', title: 'TÃ­ch há»£p hoáº¡t áº£nh SÃ³i, Nhá»n vÃ  DÃ¢y leo', done: true },
-    { id: 'chk-03', taskId: 'tsk-01', title: 'Bá» tÃ­nh nÄng ÄÄng kÃ½ tá»± do', done: true },
-    { id: 'chk-04', taskId: 'tsk-01', title: 'ThÃªm nÃºt ÄÄng nháº­p Discord kÃ¨m Äiá»u kiá»n Server', done: true },
-    { id: 'chk-05', taskId: 'tsk-02', title: 'Láº¥y danh sÃ¡ch Guilds tá»« Discord API', done: true },
-    { id: 'chk-06', taskId: 'tsk-02', title: 'Tá»« chá»i ÄÄng nháº­p náº¿u khÃ´ng thuá»c server', done: false },
+    { id: 'chk-01', taskId: 'tsk-01', title: 'Chuyển đổi CSS sang Vite', done: true },
+    { id: 'chk-02', taskId: 'tsk-01', title: 'Tích hợp hoạt ảnh Sói, Nhện và Dây leo', done: true },
+    { id: 'chk-03', taskId: 'tsk-01', title: 'Bỏ tính năng đăng ký tự do', done: true },
+    { id: 'chk-04', taskId: 'tsk-01', title: 'Thêm nút đăng nhập Discord kèm điều kiện Server', done: true },
+    { id: 'chk-05', taskId: 'tsk-02', title: 'Lấy danh sách Guilds từ Discord API', done: true },
+    { id: 'chk-06', taskId: 'tsk-02', title: 'Từ chối đăng nhập nếu không thuộc server', done: false },
   ];
 
   const comments: TaskComment[] = [
@@ -224,14 +224,14 @@ export function createMockWorkspaceBundle(userName = 'Dev Admin', userEmail = 'd
       id: 'cmt-01',
       taskId: 'tsk-01',
       authorId: currentUserId,
-      body: 'ÄÃ£ hoÃ n táº¥t ÄÆ°a asset vÃ  hiá»u á»©ng vÃ o public/ vÃ  src/features/auth.',
+      body: 'Đã hoàn tất đưa asset và hiệu ứng vào public/ và src/features/auth.',
       createdAt: '2026-10-15T16:30:00Z',
     },
     {
       id: 'cmt-02',
       taskId: 'tsk-02',
       authorId: 'usr-member-04',
-      body: 'Scope `guilds` ÄÃ£ sáºµn sÃ ng, cáº§n thÃªm Client ID vÃ  Guild ID vÃ o biáº¿n mÃ´i trÆ°á»ng.',
+      body: 'Scope `guilds` đã sẵn sàng, cần thêm Client ID và Guild ID vào biến môi trường.',
       createdAt: '2026-10-15T17:00:00Z',
     },
   ];
@@ -256,8 +256,8 @@ export function createMockWorkspaceBundle(userName = 'Dev Admin', userEmail = 'd
       id: 'notif-01',
       userId: currentUserId,
       kind: 'assigned',
-      title: 'Nhiá»m vá»¥ má»i',
-      body: 'Báº¡n ÄÃ£ ÄÆ°á»£c phÃ¢n cÃ´ng nhiá»m vá»¥ TÃ­ch há»£p giao diá»n Halloween Login.',
+      title: 'Nhiệm vụ mới',
+      body: 'Bạn đã được phân công nhiệm vụ Tích hợp giao diện Halloween Login.',
       link: '/user/tasks/tsk-01',
       read: false,
       createdAt: '2026-10-15T08:05:00Z',
@@ -266,8 +266,8 @@ export function createMockWorkspaceBundle(userName = 'Dev Admin', userEmail = 'd
       id: 'notif-02',
       userId: currentUserId,
       kind: 'project',
-      title: 'Khá»i Äá»ng dá»± Ã¡n Discord Gatekeeper',
-      body: 'Dá»± Ã¡n Discord Gatekeeper & Webhook Bot ÄÃ£ báº¯t Äáº§u triá»n khai.',
+      title: 'Khởi động dự án Discord Gatekeeper',
+      body: 'Dự án Discord Gatekeeper & Webhook Bot đã bắt đầu triển khai.',
       link: '/projects/prj-discord-bot',
       read: true,
       createdAt: '2026-10-10T09:15:00Z',
@@ -278,19 +278,19 @@ export function createMockWorkspaceBundle(userName = 'Dev Admin', userEmail = 'd
     {
       id: 'log-01',
       actorId: currentUserId,
-      action: 'ÄÃ£ hoÃ n thÃ nh',
+      action: 'đã hoàn thành',
       entityType: 'task',
       entityId: 'tsk-01',
-      entityName: 'TÃ­ch há»£p giao diá»n Halloween Login vÃ o há» thá»ng',
+      entityName: 'Tích hợp giao diện Halloween Login vào hệ thống',
       createdAt: new Date().toISOString(),
     },
     {
       id: 'log-02',
       actorId: 'usr-member-04',
-      action: 'ÄÃ£ bÃ¬nh luáº­n trÃªn',
+      action: 'đã bình luận trên',
       entityType: 'task',
       entityId: 'tsk-02',
-      entityName: 'XÃ¢y dá»±ng Discord Server Gatekeeper Guard',
+      entityName: 'Xây dựng Discord Server Gatekeeper Guard',
       createdAt: '2026-10-15T17:00:00Z',
     },
   ];
@@ -299,9 +299,9 @@ export function createMockWorkspaceBundle(userName = 'Dev Admin', userEmail = 'd
     {
       id: 'doc-01',
       projectId: 'prj-nexus-core',
-      title: 'TÃ i liá»u Kiáº¿n trÃºc Báº£o máº­t & PhÃ¢n quyá»n Ná»i bá»',
+      title: 'Tài liệu Kiến trúc Bảo mật & Phân quyền Nội bộ',
       content:
-        '# Quy Äá»nh truy cáº­p há» thá»ng Nexus\n\n1. **XÃ¡c thá»±c Discord**:\n   - ThÃ nh viÃªn pháº£i thuá»c Discord Server chÃ­nh thá»©c cá»§a Ban CÃ´ng Nghá».\n   - Khi ÄÄng nháº­p láº§n Äáº§u qua Discord, há» thá»ng tá»± Äá»ng kiá»m tra Guild ID.\n   - Náº¿u khÃ´ng thuá»c Server, phiÃªn ÄÄng nháº­p bá» há»§y bá» ngay láº­p tá»©c.\n\n2. **TÃ i khoáº£n Dá»± phÃ²ng (Fallback)**:\n   - DÃ nh cho nhÃ  phÃ¡t triá»n vÃ  trÆ°á»ng há»£p Discord gáº·p sá»± cá».\n   - Chá» Dev/Admin má»i cÃ³ quyá»n khá»i táº¡o tÃ i khoáº£n dá»± phÃ²ng trá»±c tiáº¿p trong DB.',
+        '# Quy định truy cập hệ thống Nexus\n\n1. **Xác thực Discord**:\n   - Thành viên phải thuộc Discord Server chính thức của Ban Công Nghệ.\n   - Khi đăng nhập lần đầu qua Discord, hệ thống tự động kiểm tra Guild ID.\n   - Nếu không thuộc Server, phiên đăng nhập bị hủy bỏ ngay lập tức.\n\n2. **Tài khoản Dự phòng (Fallback)**:\n   - Dành cho nhà phát triển và trường hợp Discord gặp sự cố.\n   - Chỉ Dev/Admin mới có quyền khởi tạo tài khoản dự phòng trực tiếp trong DB.',
       authorId: currentUserId,
       createdAt: '2026-10-15T09:00:00Z',
       updatedAt: '2026-10-15T09:00:00Z',
@@ -322,7 +322,23 @@ export function createMockWorkspaceBundle(userName = 'Dev Admin', userEmail = 'd
     notifications,
     activityLogs,
     documents,
-    projectRequests: [],
+    projectRequests: [{
+      id: 'preview-request-01',
+      workspaceId,
+      type: 'create_project',
+      status: 'pending',
+      requestedBy: 'usr-member-02',
+      createdAt: new Date().toISOString(),
+      payload: {
+        name: 'Cổng tài liệu nội bộ',
+        code: 'NEX-TAILIEU',
+        description: 'Tập trung tài liệu hướng dẫn dành cho thành viên mới.',
+        priority: 'medium',
+        budget: 2400,
+        managerId: 'usr-member-02',
+        memberIds: ['usr-member-03'],
+      },
+    }],
   };
 }
 

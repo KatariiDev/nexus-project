@@ -15,7 +15,6 @@ Nền tảng quản lý dự án chuyên nghiệp cho doanh nghiệp, đội nh�
 - **Thông báo:** theo sự kiện (giao việc, sắp đến hạn, quá hạn, nhắc tên...), đánh dấu đã đọc.
 - **Tài liệu:** tab con trong chi tiết dự án — tài liệu chữ (CRUD) + kéo-thả upload tệp (ảnh, PDF, Word, Excel, video) vào bucket `project-documents`.
 - **Tìm kiếm toàn cục:** `Ctrl/Cmd + K` tìm dự án/nhiệm vụ/thành viên/tài liệu.
-- **Tạo nhanh:** nút "Tạo mới" cho dự án/nhiệm vụ/thành viên/tài liệu.
 - **Giao diện:** Light/Dark mode, sidebar thu gọn, responsive, tiếng Việt.
 
 ## Chạy ứng dụng
@@ -33,11 +32,10 @@ npm run preview  # xem bản build
 
 Ứng dụng sử dụng Supabase (PostgreSQL + Auth + Storage) kết hợp xác thực nội bộ qua Discord Server Gatekeeper:
 
-1. **Khởi tạo Database & Chạy Migrations**:
-   Dùng project Supabase đã tạo (hoặc tạo project mới), chạy migration theo thứ tự trong thư mục `supabase/migrations/` (qua Supabase CLI `supabase db push` hoặc dán vào SQL Editor):
-   - `20261011000000_init.sql` (Khởi tạo toàn bộ bảng schema, trigger và index)
-   - `20261011000001_rls.sql` (Chính sách bảo mật RLS và Storage bucket `attachments`)
-   - `20261015000000_bootstrap.sql` (Hàm RPC `bootstrap_workspace` tự khởi tạo không gian làm việc cho tài khoản mới)
+1. **Khởi tạo cơ sở dữ liệu**
+   - Với Supabase mới, chạy theo thứ tự tên file trong `supabase/migrations/`.
+   - Với Nexus đang có dữ liệu, đối chiếu lịch sử migration trước. Migration đầu tiên có lệnh xóa bảng và dành cho môi trường trống.
+   - Migration `20261204000000_project_workflows.sql` bổ sung bucket riêng tư `project-documents` và lịch Supabase Cron tự nhận nhiệm vụ sau 12 giờ. Xem [kế hoạch kiểm tra và phát hành](NEXUS-REVIEW.md).
 
 2. **Cấu hình Biến môi trường (`.env`)**:
    Tạo file `.env` từ `.env.example` và điền:
@@ -76,7 +74,7 @@ npm run preview  # xem bản build
 ```
 src/
   components/ui/        # Button, Card, Badge, Dialog, Dropdown, Avatar...
-  components/layout/    # Sidebar, Header, AppShell, SearchOverlay, QuickCreate
+  components/layout/    # Sidebar, Header, AppShell, SearchOverlay
   features/             # dashboard, projects, tasks, calendar, timeline,
                         # team, documents, notifications, settings, auth
   store/AppContext.tsx  # state toàn cục: session Supabase, tải dữ liệu workspace,
@@ -89,7 +87,7 @@ supabase/migrations/    # schema + RLS policies + bootstrap workspace
 
 ## Phân quyền
 
-Vai trò workspace chỉ còn 2: **Admin / Member** (Member là chủ workspace của họ, được gửi yêu cầu tạo dự án; Leader = Chủ dự án, người tạo dự án — chỉ là chức trong dự án, không phải role workspace). Chỉ Leader của dự án + Admin được đổi trạng thái dự án; duyệt nhiệm vụ = Admin + Leader của dự án đó; gán vai trò workspace = chỉ Admin. Member chỉ thấy dự án đã tham gia (Admin thấy tất cả). RLS ở DB vẫn dùng các giá trị vai trò cũ trong giai đoạn chuyển đổi; FE map giá trị cũ (`owner`/`manager`/`viewer`/`leader`) về `member` (fail closed). Xem chi tiết trong `supabase/migrations/20261018000002_rls_and_storage.sql`.
+Vai trò workspace chỉ còn 2: **Admin / Member** (Member là chủ workspace của họ, được gửi yêu cầu tạo dự án; Leader = Chủ dự án, người tạo dự án — chỉ là chức trong dự án, không phải role workspace). Chỉ Leader của dự án + Admin được đổi trạng thái dự án; duyệt nhiệm vụ = Admin + Leader của dự án đó; gán vai trò workspace = chỉ Admin. Member chỉ thấy dự án đã tham gia (Admin thấy tất cả). Migration bổ sung chuẩn hóa các vai trò cũ về Member, giữ nguyên tài khoản Admin và áp dụng quyền truy cập dự án ở cơ sở dữ liệu.
 
 ## Kiến trúc dữ liệu
 

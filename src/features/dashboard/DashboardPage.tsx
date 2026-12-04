@@ -39,7 +39,7 @@ import { cn, workloadFromOpenCount } from '../../lib/utils';
 
 const PIE_COLORS: Record<TaskStatus, string> = {
   todo: '#94A3B8',
-  in_progress: '#4F46E5',
+  in_progress: '#208172',
   in_review: '#F59E0B',
   done: '#22C55E',
 };
@@ -177,7 +177,7 @@ export function DashboardPage() {
   }, [state.users, visibleProjectsList, visibleTasks, user]);
 
   const statCards = [
-    { label: 'Dự án đang hoạt động', value: stats.activeProjects, icon: <FolderKanban className="h-5 w-5" />, iconClass: 'bg-primary/10 text-primary' },
+    { label: user.role === 'admin' || user.isSuperAdmin ? 'Dự án workspace' : 'Dự án đã tham gia', value: stats.activeProjects, icon: <FolderKanban className="h-5 w-5" />, iconClass: 'bg-primary/10 text-primary' },
     { label: 'Tổng nhiệm vụ', value: stats.totalTasks, icon: <ListTodo className="h-5 w-5" />, iconClass: 'bg-sky-500/10 text-sky-600 dark:text-sky-400' },
     { label: 'Đã hoàn thành', value: stats.doneTasks, icon: <CheckCircle2 className="h-5 w-5" />, iconClass: 'bg-success/10 text-success' },
     { label: 'Quá hạn', value: stats.overdueTasks, icon: <AlertTriangle className="h-5 w-5" />, iconClass: 'bg-destructive/10 text-destructive' },
@@ -187,22 +187,25 @@ export function DashboardPage() {
   return (
     <div className="flex flex-col gap-5">
       {/* Header */}
-      <div className="flex flex-wrap items-start justify-between gap-4">
+      <div className="workspace-overview">
         <div>
-          <h1 className="text-2xl font-bold tracking-tight">{greeting(user.name)}</h1>
-          <p className="mt-1 text-sm text-muted-foreground">{todayLong()}</p>
+          <p className="mb-2 text-sm text-muted-foreground">{todayLong()}</p>
+          <h1 className="workspace-title">{greeting(user.name)}</h1>
         </div>
+        <Button variant="outline" onClick={() => navigate('/user/my-tasks')}>
+          Công việc của tôi <ArrowRight className="h-4 w-4" />
+        </Button>
       </div>
 
       {/* Stat cards */}
       <div className="grid grid-cols-2 gap-4 md:grid-cols-3 xl:grid-cols-5">
         {statCards.map((s) => (
           <Card key={s.label}>
-            <CardContent className="flex items-center gap-3 p-4">
+            <CardContent className="flex h-full flex-col items-start gap-3 p-4">
               <span className={cn('flex h-10 w-10 shrink-0 items-center justify-center rounded-lg', s.iconClass)}>{s.icon}</span>
               <div className="min-w-0">
-                <p className="truncate text-xs text-muted-foreground">{s.label}</p>
-                <p className="text-xl font-bold">{s.value}</p>
+                <p className="text-xs font-medium text-muted-foreground">{s.label}</p>
+                <p className="workspace-stat-value mt-1">{s.value}</p>
               </div>
             </CardContent>
           </Card>
@@ -217,8 +220,8 @@ export function DashboardPage() {
             <CardDescription>Số nhiệm vụ hoàn thành trong 14 ngày qua</CardDescription>
           </CardHeader>
           <CardContent>
-            {visibleTasks.length === 0 ? (
-              <EmptyState icon={<TrendingUp className="h-6 w-6" />} title="Chưa có dữ liệu" desc="Biểu đồ sẽ hiển thị khi có nhiệm vụ." />
+            {!completedByDay.some((day) => day.count > 0) ? (
+              <EmptyState icon={<TrendingUp className="h-6 w-6" />} title="Chưa có nhiệm vụ hoàn thành" desc="Trong 14 ngày vừa qua." />
             ) : (
               <ResponsiveContainer width="100%" height={260}>
                 <AreaChart data={completedByDay} margin={{ top: 8, right: 8, left: -12, bottom: 0 }}>
@@ -226,7 +229,7 @@ export function DashboardPage() {
                   <XAxis dataKey="label" tick={AXIS_TICK} axisLine={false} tickLine={false} interval={2} />
                   <YAxis tick={AXIS_TICK} axisLine={false} tickLine={false} allowDecimals={false} />
                   <Tooltip contentStyle={TOOLTIP_STYLE} labelStyle={{ color: 'hsl(var(--foreground))' }} />
-                  <Area type="monotone" dataKey="count" name="Hoàn thành" stroke="hsl(var(--primary))" strokeWidth={2} fill="hsl(var(--primary))" fillOpacity={0.22} />
+                  <Area isAnimationActive={false} type="monotone" dataKey="count" name="Hoàn thành" stroke="hsl(var(--primary))" strokeWidth={2.5} fill="hsl(var(--primary))" fillOpacity={0.15} />
                 </AreaChart>
               </ResponsiveContainer>
             )}
@@ -245,7 +248,7 @@ export function DashboardPage() {
               <>
                 <ResponsiveContainer width="100%" height={180}>
                   <PieChart>
-                    <Pie data={statusDistribution} dataKey="value" nameKey="name" innerRadius={52} outerRadius={80} paddingAngle={3} strokeWidth={0}>
+                    <Pie isAnimationActive={false} data={statusDistribution} dataKey="value" nameKey="name" innerRadius={52} outerRadius={80} paddingAngle={3} strokeWidth={0}>
                       {statusDistribution.map((d) => (
                         <Cell key={d.name} fill={d.color} />
                       ))}

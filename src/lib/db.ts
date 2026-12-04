@@ -28,7 +28,7 @@ import type {
 import type { Action, AppState, RichAction } from '../store/AppContext';
 import { getSupabase } from './supabase';
 import { newId, workloadFromOpenCount } from './utils';
-import { DEFAULT_INVITE_EXPIRY_DAYS, DEFAULT_PROJECT_COLOR } from '../types';
+import { DEFAULT_PROJECT_COLOR } from '../types';
 import { dateInputToISO, formatBytes, isoToDateInput } from './format';
 
 type Sb = SupabaseClient;
@@ -59,6 +59,7 @@ interface DbProject {
   id: string;
   code: string;
   name: string;
+  workspace_id?: string;
   description: string | null;
   status: string;
   priority: string;
@@ -137,6 +138,7 @@ function normalizeRole(role: string): WorkspaceRole {
 function mapProject(r: DbProject, memberIds: string[]): Project {
   return {
     id: r.id,
+    workspaceId: r.workspace_id,
     code: r.code,
     name: r.name,
     description: r.description ?? '',
@@ -237,8 +239,12 @@ export async function loadWorkspaceData(
   const byWs = (q: any) => (isSuperAdmin ? q : q.eq('workspace_id', workspaceId));
 
   // Lấy dự án trước để giới hạn các truy vấn con theo project_id.
-  const projectsRes = await byWs(sb.from('projects').select('*').order('created_at', { ascending: false }));
+  const [projectsRes, discoveryRes] = await Promise.all([
+    byWs(sb.from('projects').select('*').order('created_at', { ascending: false })),
+    sb.rpc('nexus_discover_projects', { workspace: workspaceId }),
+  ]);
   if (projectsRes.error) throw projectsRes.error;
+  if (discoveryRes.error) throw discoveryRes.error;
   const projectIds = (projectsRes.data as DbProject[]).map((p) => p.id);
   const projectIdFilter = projectIds.length > 0 ? projectIds : ['00000000-0000-0000-0000-000000000000'];
 
@@ -260,12 +266,12 @@ export async function loadWorkspaceData(
     docsRes,
     requestsRes,
   ] = await Promise.all([
-    sb.from('workspaces').select('*').eq('id', workspaceId).single(),
-    sb.from('workspace_members').select('user_id, role, profiles(id, name, email, username, title, avatar_url)').eq('workspace_id', workspaceId),
-    sb.from('labels').select('*').eq('workspace_id', workspaceId),
+    isSuperAdmin ? sb.from('workspaces').select('*') : sb.from('workspaces').select('*').eq('id', workspaceId),
+    byWs(sb.from('workspace_members').select('user_id, role, profiles(id, name, email, username, title, avatar_url, is_super_admin)')),
+    byWs(sb.from('labels').select('*')),
     sb.from('project_members').select('project_id, user_id').in('project_id', projectIdFilter),
     sb.from('tasks').select('*').in('project_id', projectIdFilter).order('created_at', { ascending: false }),
-    sb.from('task_assignees').select('task_id, user_id'),
+    sb.from('task_assignees').select('task_id, user_id, response, decline_reason, responded_at'),
     sb.from('task_watchers').select('task_id, user_id'),
     sb.from('task_labels').select('task_id, label_id'),
     sb.from('task_comments').select('*').order('created_at', { ascending: true }),
@@ -282,10 +288,7 @@ export async function loadWorkspaceData(
     if (r.error) throw r.error;
   }
 
-  const wsList = (isSuperAdmin
-    ? ((wsRes.data ?? []) as DbWorkspace[])
-    : [wsRes.data as DbWorkspace]
-  ).filter(Boolean);
+  const wsList = (wsRes.data ?? []) as DbWorkspace[];
   const ws = wsList.find((w) => w.id === workspaceId) ?? wsList[0];
   const projectIdSet = new Set((projectsRes.data as DbProject[]).map((p) => p.id));
   const taskIds = new Set((tasksRes.data as DbTask[]).map((t) => t.id));
@@ -308,7 +311,18 @@ export async function loadWorkspaceData(
     }
     return map;
   };
-  const assigneesByTask = byTask(((assigneesRes.data ?? []) as { task_id: string; user_id: string }[]).map((r) => ({ task_id: r.task_id, ref: r.user_id })));
+  const assignments = (assigneesRes.data ?? []) as {
+    task_id: string; user_id: string; response: 'accepted' | 'declined' | null;
+    decline_reason: string | null; responded_at: string | null;
+  }[];
+  const assigneesByTask = byTask(assignments.map((r) => ({ task_id: r.task_id, ref: r.user_id })));
+  const responsesByTask = new Map<string, NonNullable<Task['responses']>>();
+  for (const row of assignments) {
+    if (!row.response || !taskIds.has(row.task_id)) continue;
+    const responses = responsesByTask.get(row.task_id) ?? {};
+    responses[row.user_id] = { status: row.response, reason: row.decline_reason ?? undefined, at: row.responded_at ?? undefined };
+    responsesByTask.set(row.task_id, responses);
+  }
   const watchersByTask = byTask(((watchersRes.data ?? []) as { task_id: string; user_id: string }[]).map((r) => ({ task_id: r.task_id, ref: r.user_id })));
   const labelsByTask = byTask(((taskLabelsRes.data ?? []) as { task_id: string; label_id: string }[]).map((r) => ({ task_id: r.task_id, ref: r.label_id })));
 
@@ -345,9 +359,13 @@ export async function loadWorkspaceData(
     labels: ((labelsRes.data ?? []) as { id: string; name: string; color: string }[]).map((l) => ({
       id: l.id, name: l.name, color: l.color,
     })),
-    projects: (projectsRes.data as DbProject[]).map((p) => mapProject(p, memberIdsByProject.get(p.id) ?? [])),
+    projects: [
+      ...(projectsRes.data as DbProject[]).map((p) => mapProject(p, memberIdsByProject.get(p.id) ?? [])),
+      ...((discoveryRes.data ?? []) as DbProject[]).filter((p) => !projectIdSet.has(p.id)).map((p) => mapProject(p, [])),
+    ],
     tasks: (tasksRes.data as DbTask[]).map((t) =>
-      mapTask(t, assigneesByTask.get(t.id) ?? [], watchersByTask.get(t.id) ?? [], labelsByTask.get(t.id) ?? [])),
+      ({ ...mapTask(t, assigneesByTask.get(t.id) ?? [], watchersByTask.get(t.id) ?? [], labelsByTask.get(t.id) ?? []),
+        responses: responsesByTask.get(t.id) ?? {} })),
     checklists: ((checklistsRes.data ?? []) as { id: string; task_id: string; title: string; done: boolean }[])
       .filter((c) => taskIds.has(c.task_id))
       .map((c) => ({ id: c.id, taskId: c.task_id, title: c.title, done: c.done })),
@@ -406,7 +424,7 @@ export async function loadWorkspaceData(
 
 /* ================= Tài liệu dự án: upload file (bucket project-documents) ================= */
 
-/** Bucket private chứa tệp tài liệu của dự án (tạo bằng nexus-part1-db.sql). */
+/** Bucket private chứa tệp tài liệu của dự án. */
 const PROJECT_DOCS_BUCKET = 'project-documents';
 
 /** Loại tệp cho phép kéo-thả vào tab Tài liệu của dự án. */
@@ -441,7 +459,6 @@ interface UploadedProjectDoc {
 /**
  * Upload một tệp lên bucket `project-documents` theo quy ước
  * `<workspace_id>/<project_id>/<doc_id>-<tên-file>`.
- * Cần chạy nexus-part1-db.sql (tạo bucket + policy) trước khi dùng.
  */
 export async function uploadProjectDocumentFile(
   workspaceId: string,
@@ -457,11 +474,16 @@ export async function uploadProjectDocumentFile(
   return { path, name: file.name, size: file.size, type: file.type };
 }
 
-/** Lấy link tải (signed URL, hiệu lực 1 giờ) cho một tệp tài liệu. */
+/** Lấy link tải (signed URL, hiệu lực 15 phút) cho một tệp tài liệu. */
+export async function removeProjectDocumentFile(filePath: string): Promise<void> {
+  const { error } = await getSupabase().storage.from(PROJECT_DOCS_BUCKET).remove([filePath]);
+  if (error) throw error;
+}
+
 export async function getProjectDocumentUrl(filePath: string): Promise<string> {
   const { data, error } = await getSupabase().storage
     .from(PROJECT_DOCS_BUCKET)
-    .createSignedUrl(filePath, 3600);
+    .createSignedUrl(filePath, 900, { download: true });
   if (error || !data?.signedUrl) throw new Error(error?.message || 'Không lấy được link tải.');
   return data.signedUrl;
 }
@@ -492,28 +514,6 @@ function buildLog(
     entityName,
     createdAt: new Date().toISOString(),
   };
-}
-
-/** Tiêu đề hiển thị cho một yêu cầu phê duyệt dự án. */
-function requestTitle(
-  r: Pick<ProjectRequest, 'type' | 'payload'>,
-  fallbackName?: string,
-): string {
-  const rawName =
-    typeof r.payload?.name === 'string' && r.payload.name ? r.payload.name : fallbackName;
-  const name = rawName ? ` "${rawName}"` : '';
-  switch (r.type) {
-    case 'create_project':
-      return `Tạo dự án${name}`;
-    case 'pause_project':
-      return `Tạm dừng dự án${name}`;
-    case 'delete_project':
-      return `Xóa dự án${name}`;
-    case 'join_project':
-      return `Xin tham gia dự án${name}`;
-    case 'invite_member':
-      return `Mời vào dự án${name}`;
-  }
 }
 
 async function insertLog(sb: Sb, ctx: PersistContext, log: ActivityLog): Promise<void> {
@@ -629,36 +629,6 @@ async function notifyReview(
   if (error) throw error;
 }
 
-/**
- * Thông báo khi thành viên từ chối nhận nhiệm vụ → báo cho Leader của dự án
- * để xem xét dời deadline hoặc phân bố lại cho thành viên khác.
- * Chỉ gửi cho Leader (theo kế hoạch đã duyệt).
- */
-async function notifyDeclined(
-  sb: Sb,
-  ctx: PersistContext,
-  task: Task,
-  reason: string,
-  leaderId?: string,
-): Promise<void> {
-  const targets = leaderId && leaderId !== ctx.userId ? [leaderId] : [];
-  if (targets.length === 0) return;
-  const rows = targets.map((userId) => ({
-    id: newId(),
-    user_id: userId,
-    kind: 'declined',
-    title: 'Có thành viên từ chối nhiệm vụ',
-    body: `${ctx.userName} đã từ chối "${task.title}" (lý do: ${reason}).`,
-    link: `/user/tasks/${task.id}`,
-  }));
-  const { error } = await sb.from('notifications').insert(rows);
-  if (error) {
-    // Kind 'declined' cần chạy file SQL nexus-task-response-db.sql trước
-    // (nới CHECK của notifications.kind). Báo rõ để không bị nhầm là lỗi khác.
-    throw new Error('Không gửi được thông báo từ chối — hãy kiểm tra đã chạy file SQL nexus-task-response-db.sql chưa.');
-  }
-}
-
 function toProjectRow(p: Project, workspaceId: string) {
   return {
     id: p.id,
@@ -719,26 +689,28 @@ export async function persistAction(
       return action;
 
     case 'PROJECT_ADD': {
-      const { error } = await sb.from('projects').insert(toProjectRow(action.project, ctx.workspaceId));
+      const { data, error } = await sb.rpc('nexus_create_project', {
+        workspace: ctx.workspaceId,
+        project_data: toProjectRow(action.project, ctx.workspaceId),
+        invitees: action.inviteeIds ?? [],
+      });
       if (error) throwDb(error, 'Không tạo được dự án.');
-      await syncJoin(sb, 'project_members', 'project_id', action.project.id, 'user_id', [], action.project.memberIds);
-      const log = buildLog(ctx, 'đã tạo', 'project', action.project.id, action.project.name);
-      await insertLog(sb, ctx, log);
-      return { ...action, log };
+      const projectRow = (Array.isArray(data) ? data[0] : data) as DbProject | null;
+      if (!projectRow) throw new Error('Máy chủ chưa trả về dự án đã tạo.');
+      return { ...action, project: mapProject(projectRow, [action.project.managerId]) };
     }
 
     case 'PROJECT_UPDATE': {
-      const prev = state.projects.find((p) => p.id === action.project.id);
-      const { error } = await sb.from('projects').update(toProjectRow(action.project, ctx.workspaceId)).eq('id', action.project.id);
+      const { id, workspace_id: _workspace, ...fields } = toProjectRow(action.project, ctx.workspaceId);
+      const { error } = await sb.from('projects').update(fields).eq('id', id).select('id').single();
       if (error) throwDb(error, 'Không cập nhật được dự án.');
-      await syncJoin(sb, 'project_members', 'project_id', action.project.id, 'user_id', prev?.memberIds ?? [], action.project.memberIds);
       const log = buildLog(ctx, 'đã cập nhật', 'project', action.project.id, action.project.name);
       await insertLog(sb, ctx, log);
       return { ...action, log };
     }
 
     case 'PROJECT_DELETE': {
-      const { error } = await sb.from('projects').delete().eq('id', action.id);
+      const { error } = await sb.from('projects').delete().eq('id', action.id).select('id').single();
       if (error) throwDb(error, 'Không xóa được dự án.');
       return action;
     }
@@ -755,74 +727,32 @@ export async function persistAction(
         requested_by: ctx.userId,
       });
       if (error) throwDb(error, 'Không gửi được yêu cầu.');
-      const log = buildLog(ctx, 'đã gửi yêu cầu', 'project', r.projectId ?? r.id, requestTitle(r));
-      await insertLog(sb, ctx, log);
-      const adminIds = (await freshRoleUserIds(sb, ctx.workspaceId, ['admin'])).filter((id) => id !== ctx.userId);
-      if (adminIds.length > 0) {
-        const rows = adminIds.map((userId) => ({
-          id: newId(),
-          user_id: userId,
-          kind: 'project',
-          title: 'Yêu cầu mới cần phê duyệt',
-          body: `${ctx.userName} đã gửi yêu cầu "${requestTitle(r)}".`,
-          link: '/admin/approvals',
-        }));
-        const { error: nErr } = await sb.from('notifications').insert(rows);
-        if (nErr) throw nErr;
-      }
-      return { ...action, log };
+      return action;
     }
 
     case 'PROJECT_INVITE_MEMBER': {
       const project = state.projects.find((p) => p.id === action.projectId);
       if (!project) throwDb(new Error('not found'), 'Không tìm thấy dự án.');
-      const expiryDays = state.workspace.inviteExpiryDays ?? DEFAULT_INVITE_EXPIRY_DAYS;
-      const expiresAt = new Date(Date.now() + expiryDays * 24 * 60 * 60 * 1000).toISOString();
-      const now = new Date().toISOString();
-      // Lọc bỏ người đã là thành viên hoặc đang có lời mời chờ xử lý.
-      const pendingInviteeIds = new Set(
-        state.projectRequests
-          .filter((r) => r.type === 'invite_member' && r.projectId === project.id && r.status === 'pending')
-          .map((r) => r.payload.invitee_id)
-          .filter((id): id is string => typeof id === 'string'),
-      );
+      const activeInvites = new Set(state.projectRequests
+        .filter((r) => r.type === 'invite_member' && r.projectId === project.id && r.status === 'pending'
+          && Date.parse(r.payload.expires_at ?? '') > Date.now())
+        .map((r) => r.payload.invitee_id));
       const inviteeIds = [...new Set(action.inviteeIds)].filter(
-        (id) => !project.memberIds.includes(id) && id !== project.managerId && !pendingInviteeIds.has(id),
+        (id) => !project.memberIds.includes(id) && id !== project.managerId && !activeInvites.has(id),
       );
-      if (inviteeIds.length === 0) throw new Error('Không còn ai để mời (đã là thành viên hoặc đang chờ chấp nhận).');
-      const requests: ProjectRequest[] = inviteeIds.map((inviteeId) => ({
-        id: newId(),
-        workspaceId: ctx.workspaceId,
-        type: 'invite_member' as const,
-        projectId: project.id,
-        payload: { invitee_id: inviteeId, expires_at: expiresAt },
-        status: 'pending' as const,
-        requestedBy: ctx.userId,
-        createdAt: now,
+      if (!inviteeIds.length) throw new Error('Không còn ai đủ điều kiện nhận lời mời.');
+      const { data, error } = await sb.from('project_requests').insert(inviteeIds.map((id) => ({
+        workspace_id: project.workspaceId ?? ctx.workspaceId,
+        type: 'invite_member',
+        project_id: project.id,
+        payload: { invitee_id: id },
+        requested_by: ctx.userId,
+      }))).select('*');
+      if (error) throwDb(error, 'Không gửi được lời mời.');
+      const requests: ProjectRequest[] = data.map((r) => ({
+        id: r.id, workspaceId: r.workspace_id, type: r.type, projectId: r.project_id,
+        payload: r.payload, status: r.status, requestedBy: r.requested_by, createdAt: r.created_at,
       }));
-      const { error: rErr } = await sb.from('project_requests').insert(
-        requests.map((r) => ({
-          id: r.id,
-          workspace_id: ctx.workspaceId,
-          type: 'invite_member',
-          project_id: project.id,
-          payload: { invitee_id: r.payload.invitee_id, expires_at: expiresAt },
-          status: 'pending',
-          requested_by: ctx.userId,
-        })),
-      );
-      if (rErr) throwDb(rErr, 'Không gửi được lời mời. Hãy kiểm tra đã chạy file SQL nexus-project-invites-db.sql chưa.');
-      const { error: nErr } = await sb.from('notifications').insert(
-        inviteeIds.map((inviteeId) => ({
-          id: newId(),
-          user_id: inviteeId,
-          kind: 'invite',
-          title: 'Bạn được mời vào dự án',
-          body: `${ctx.userName} mời bạn vào dự án "${project.name}". Lời mời hết hạn sau ${expiryDays} ngày.`,
-          link: `/user/projects/${project.id}`,
-        })),
-      );
-      if (nErr) throwDb(nErr, 'Không gửi được thông báo mời. Hãy kiểm tra đã chạy file SQL nexus-project-invites-db.sql chưa.');
       return { ...action, requests };
     }
 
@@ -831,7 +761,7 @@ export async function persistAction(
       if (!req) throwDb(new Error('not found'), 'Không tìm thấy lời mời.');
       if (req.type !== 'invite_member') throw new Error('Đây không phải lời mời vào dự án.');
       if (req.status !== 'pending') throwDb(new Error('already reviewed'), 'Lời mời đã được xử lý trước đó.');
-      const { error } = await sb.from('project_requests').delete().eq('id', action.id);
+      const { error } = await sb.from('project_requests').delete().eq('id', action.id).select('id').single();
       if (error) throwDb(error, 'Không hủy được lời mời.');
       const proj = req.projectId ? state.projects.find((p) => p.id === req.projectId) : undefined;
       const invitee = state.users.find((u) => u.id === req.payload.invitee_id);
@@ -845,181 +775,24 @@ export async function persistAction(
         .from('workspaces')
         .update({ invite_expiry_days: action.inviteExpiryDays })
         .eq('id', ctx.workspaceId);
-      if (error) throwDb(error, 'Không lưu được cấu hình. Hãy kiểm tra đã chạy file SQL nexus-project-invites-db.sql chưa.');
+      if (error) throwDb(error, 'Không lưu được cấu hình.');
       return action;
     }
 
     case 'PROJECT_REQUEST_REVIEW': {
-      const req = state.projectRequests.find((x) => x.id === action.id);
-      if (!req) throwDb(new Error('not found'), 'Không tìm thấy yêu cầu.');
-      if (req.status !== 'pending') throwDb(new Error('already reviewed'), 'Yêu cầu đã được xử lý trước đó.');
-      const reqProject = req.projectId ? state.projects.find((x) => x.id === req.projectId) : undefined;
-      const title = requestTitle(req, reqProject?.name);
-      const now = new Date().toISOString();
-      const status = action.approve ? 'approved' : 'rejected';
-
-      // Yêu cầu tạo dự án: tạo dự án TRƯỚC khi đổi trạng thái đơn.
-      // Trước đây đổi trạng thái trước nên tạo lỗi thì đơn kẹt ở "approved"
-      // mà không có dự án, cũng không duyệt lại được (vd: ngân sách vượt
-      // quá giới hạn cột numeric(14,2) của DB).
-      let createdProject: Project | undefined;
-      if (action.approve && req.type === 'create_project') {
-        const p = req.payload as Partial<Project>;
-        // Phòng đơn cũ gửi trước khi form có validate: ngân sách tối đa 10.000 coin.
-        if (typeof p.budget === 'number' && p.budget > 10000) {
-          throw new Error('Ngân sách tối đa 10.000 coin');
-        }
-        const project: Project = {
-          id: newId(),
-          code: String(p.code ?? ''),
-          name: String(p.name ?? 'Dự án mới'),
-          description: String(p.description ?? ''),
-          status: 'planning',
-          priority: (p.priority as Project['priority']) ?? 'medium',
-          startDate: String(p.startDate ?? now.slice(0, 10)),
-          endDate: String(p.endDate ?? now.slice(0, 10)),
-          managerId: String(p.managerId || req.requestedBy || ctx.userId),
-          memberIds: Array.from(
-            new Set([
-              ...(Array.isArray(p.memberIds) ? (p.memberIds as string[]) : []),
-              String(p.managerId || req.requestedBy || ctx.userId),
-              req.requestedBy,
-            ]),
-          ),
-          budget: typeof p.budget === 'number' ? p.budget : undefined,
-          color: String(p.color ?? DEFAULT_PROJECT_COLOR),
-          createdAt: now,
-          updatedAt: now,
-        };
-        const { error: cErr } = await sb.from('projects').insert(toProjectRow(project, ctx.workspaceId));
-        if (cErr) {
-          // Tạo lỗi: đơn vẫn ở "pending" để duyệt lại được, rồi mới báo lỗi.
-          await sb.from('project_requests').update({ status: 'pending' }).eq('id', action.id);
-          throwDb(cErr, 'Không tạo được dự án.');
-        }
-        await syncJoin(sb, 'project_members', 'project_id', project.id, 'user_id', [], project.memberIds);
-        createdProject = project;
-      }
-
-      // Lời mời vào dự án: người được mời tự chấp nhận — họ không sửa được
-      // bảng projects/project_members theo RLS nên gọi hàm security definer
-      // accept_project_invite (chỉ chèn vào project_members). Làm TRƯỚC khi
-      // đổi trạng thái đơn để lỗi thì đơn vẫn ở "pending", duyệt lại được.
-      if (action.approve && req.type === 'invite_member') {
-        const expiresAt = req.payload.expires_at;
-        if (!expiresAt || new Date(expiresAt).getTime() <= Date.now()) {
-          throw new Error('Lời mời đã hết hạn. Hãy nhờ Leader hoặc Admin mời lại.');
-        }
-        const { error: rpcErr } = await sb.rpc('accept_project_invite', { p_request_id: req.id });
-        if (rpcErr) throwDb(rpcErr, 'Không chấp nhận được lời mời. Hãy kiểm tra đã chạy file SQL nexus-project-invites-db.sql chưa.');
-      }
-
-      const { error } = await sb
-        .from('project_requests')
-        .update({ status, reviewed_by: ctx.userId, review_note: action.note ?? null, reviewed_at: now })
-        .eq('id', action.id);
-      if (error) throwDb(error, 'Không cập nhật được yêu cầu.');
-
-      // Thi hành yêu cầu khi được duyệt.
-      let executedLog: ActivityLog | undefined;
-      let reviewedProject: Project | undefined;
-      let deletedProjectId: string | undefined;
-      if (action.approve) {
-        if (req.type === 'create_project') {
-          // Dự án đã được tạo trước khi đổi trạng thái đơn (xem phía trên);
-          // ở đây chỉ ghi log hoạt động.
-          reviewedProject = createdProject;
-          if (reviewedProject) {
-            executedLog = buildLog(ctx, 'đã duyệt yêu cầu tạo', 'project', reviewedProject.id, reviewedProject.name);
-            await insertLog(sb, ctx, executedLog);
-          }
-        } else if (req.type === 'pause_project' && req.projectId) {
-          const proj = state.projects.find((x) => x.id === req.projectId);
-          if (proj) {
-            const updated = { ...proj, status: 'paused' as const, updatedAt: now };
-            const { error: uErr } = await sb.from('projects').update(toProjectRow(updated, ctx.workspaceId)).eq('id', proj.id);
-            if (uErr) throwDb(uErr, 'Không tạm dừng được dự án.');
-            reviewedProject = updated;
-            executedLog = buildLog(ctx, 'đã duyệt yêu cầu tạm dừng', 'project', proj.id, proj.name);
-            await insertLog(sb, ctx, executedLog);
-          }
-        } else if (req.type === 'delete_project' && req.projectId) {
-          const proj = state.projects.find((x) => x.id === req.projectId);
-          const { error: dErr } = await sb.from('projects').delete().eq('id', req.projectId);
-          if (dErr) throwDb(dErr, 'Không xóa được dự án.');
-          deletedProjectId = req.projectId;
-          if (proj) {
-            executedLog = buildLog(ctx, 'đã duyệt yêu cầu xóa', 'project', proj.id, proj.name);
-            await insertLog(sb, ctx, executedLog);
-          }
-        } else if (req.type === 'join_project' && req.projectId) {
-          // Leader duyệt đơn xin tham gia: thêm người xin vào dự án.
-          const proj = state.projects.find((x) => x.id === req.projectId);
-          if (proj && !proj.memberIds.includes(req.requestedBy)) {
-            const updated = { ...proj, memberIds: [...proj.memberIds, req.requestedBy], updatedAt: now };
-            const { error: uErr } = await sb.from('projects').update(toProjectRow(updated, ctx.workspaceId)).eq('id', proj.id);
-            if (uErr) throwDb(uErr, 'Không thêm được thành viên vào dự án.');
-            await syncJoin(sb, 'project_members', 'project_id', proj.id, 'user_id', proj.memberIds, updated.memberIds);
-            reviewedProject = updated;
-            const requester = state.users.find((u) => u.id === req.requestedBy);
-            executedLog = buildLog(ctx, `đã cho phép ${requester?.name ?? 'thành viên mới'} tham gia`, 'project', proj.id, proj.name);
-            await insertLog(sb, ctx, executedLog);
-          }
-        } else if (req.type === 'invite_member' && req.projectId) {
-          // Người được mời đã vào dự án qua hàm accept_project_invite (xem phía trên);
-          // ở đây chỉ cập nhật state + ghi log.
-          const proj = state.projects.find((x) => x.id === req.projectId);
-          const inviteeId = req.payload.invitee_id;
-          if (proj && typeof inviteeId === 'string' && !proj.memberIds.includes(inviteeId)) {
-            reviewedProject = { ...proj, memberIds: [...proj.memberIds, inviteeId], updatedAt: now };
-            executedLog = buildLog(ctx, 'đã chấp nhận lời mời tham gia', 'project', proj.id, proj.name);
-            await insertLog(sb, ctx, executedLog);
-          }
-        }
-      }
-
-      // Từ chối đơn xin tham gia: ghi lại vào Hoạt động của dự án.
-      if (!action.approve && req.type === 'join_project' && req.projectId) {
-        const proj = state.projects.find((x) => x.id === req.projectId);
-        if (proj) {
-          const requester = state.users.find((u) => u.id === req.requestedBy);
-          executedLog = buildLog(ctx, `đã từ chối ${requester?.name ?? 'thành viên mới'} tham gia`, 'project', proj.id, proj.name);
-          await insertLog(sb, ctx, executedLog);
-        }
-      }
-
-      // Từ chối lời mời vào dự án: ghi lại vào Hoạt động của dự án.
-      if (!action.approve && req.type === 'invite_member' && req.projectId) {
-        const proj = state.projects.find((x) => x.id === req.projectId);
-        if (proj) {
-          executedLog = buildLog(ctx, 'đã từ chối lời mời tham gia', 'project', proj.id, proj.name);
-          await insertLog(sb, ctx, executedLog);
-        }
-      }
-
-      // Báo kết quả cho người yêu cầu.
-      if (req.requestedBy !== ctx.userId) {
-        const verb = action.approve ? 'đã được duyệt' : 'đã bị từ chối';
-        // Link tới chi tiết dự án khi dự án còn tồn tại sau khi xử lý
-        // (tạo/tạm dừng được duyệt, hoặc tạm dừng/xóa bị từ chối);
-        // còn không (tạo bị từ chối / xóa đã duyệt) thì về danh sách dự án.
-        const detailProjectId =
-          reviewedProject?.id ?? (action.approve ? undefined : req.projectId);
-        const { error: nErr } = await sb.from('notifications').insert({
-          id: newId(),
-          user_id: req.requestedBy,
-          kind: 'project',
-          title: `Yêu cầu ${verb}`,
-          body: `Yêu cầu "${title}" của bạn ${verb}${action.note ? `: ${action.note}` : '.'}`,
-          link: detailProjectId ? `/user/projects/${detailProjectId}` : '/user/projects',
-        });
-        if (nErr) throw nErr;
-      }
-      const reviewed: ProjectRequest = {
-        ...req, status, reviewedBy: ctx.userId,
-        reviewNote: action.note ?? undefined, reviewedAt: now,
+      const req = state.projectRequests.find((r) => r.id === action.id);
+      if (!req) throw new Error('Không tìm thấy yêu cầu.');
+      const { data, error } = await sb.rpc('nexus_review_project_request', {
+        request_id: req.id, approved: action.approve, note: action.note ?? null,
+      });
+      if (error) throwDb(error, 'Không xử lý được yêu cầu.');
+      const result = data as { project?: DbProject; members: string[]; deleted_id?: string; reviewed_at: string };
+      const request: ProjectRequest = {
+        ...req, status: action.approve ? 'approved' : 'rejected',
+        reviewedBy: ctx.userId, reviewedAt: result.reviewed_at, reviewNote: action.note,
       };
-      return { ...action, request: reviewed, log: executedLog, project: reviewedProject, projectDeletedId: deletedProjectId };
+      return { ...action, request, project: result.project ? mapProject(result.project, result.members) : undefined,
+        projectDeletedId: result.deleted_id };
     }
 
     case 'TASK_ADD': {
@@ -1051,11 +824,16 @@ export async function persistAction(
       // Đổi người thực hiện: reset đồng hồ 12h + xóa thông tin từ chối cũ.
       // Task rời khỏi 'todo' (bắt đầu làm / gửi duyệt / hoàn thành): từ chối không còn ý nghĩa.
       if (assigneesChanged) {
-        task = { ...task, assignedAt: new Date().toISOString(), declinedBy: undefined, declinedReason: undefined, declinedAt: undefined };
+        task = {
+          ...task,
+          assignedAt: task.assigneeIds.length ? new Date().toISOString() : undefined,
+          responses: Object.fromEntries(Object.entries(task.responses ?? {}).filter(([id]) => task.assigneeIds.includes(id))),
+          declinedBy: task.declinedBy && task.assigneeIds.includes(task.declinedBy) ? task.declinedBy : undefined,
+        };
       } else if (statusChanged && task.status !== 'todo') {
         task = { ...task, declinedBy: undefined, declinedReason: undefined, declinedAt: undefined };
       }
-      const { error } = await sb.from('tasks').update(toTaskRow(task)).eq('id', task.id);
+      const { error } = await sb.from('tasks').update(toTaskRow(task)).eq('id', task.id).select('id').single();
       if (error) throwDb(error, 'Không cập nhật được nhiệm vụ.');
       await syncJoin(sb, 'task_assignees', 'task_id', task.id, 'user_id', prev?.assigneeIds ?? [], task.assigneeIds);
       await syncJoin(sb, 'task_watchers', 'task_id', task.id, 'user_id', prev?.watcherIds ?? [], task.watcherIds);
@@ -1084,66 +862,21 @@ export async function persistAction(
       return { ...action, task, log };
     }
 
-    case 'TASK_MOVE': {
-      const task = state.tasks.find((t) => t.id === action.id);
-      if (!task) return action;
-      const wasReview = task.status === 'in_review';
-      const completedAt = action.status === 'done' ? new Date().toISOString() : null;
-      // Task rời khỏi 'todo' (nhận làm / gửi duyệt / hoàn thành): từ chối không còn ý nghĩa.
-      const clearDecline = action.status !== 'todo'
-        ? { declined_by: null, declined_reason: null, declined_at: null }
-        : {};
-      const { error } = await sb.from('tasks').update({ status: action.status, completed_at: completedAt, ...clearDecline }).eq('id', action.id);
-      if (error) throwDb(error, 'Không chuyển trạng thái được.');
-      const log = buildLog(ctx, 'đã chuyển trạng thái', 'task', task.id, task.title);
-      await insertLog(sb, ctx, log);
-      if (!wasReview && action.status === 'in_review') {
-        const leaderId = state.projects.find((p) => p.id === task.projectId)?.managerId;
-        await notifyReview(sb, ctx, task, 'requested', leaderId);
-      } else if (wasReview && action.status === 'done') {
-        await notifyReview(sb, ctx, task, 'approved');
-      } else if (wasReview) {
-        await notifyReview(sb, ctx, task, 'rejected');
-      }
-      return { ...action, log };
-    }
-
+    case 'TASK_MOVE':
     case 'TASK_DECLINE': {
       const task = state.tasks.find((t) => t.id === action.id);
-      if (!task) return action;
-      const declinedAt = new Date().toISOString();
-      const { error } = await sb.from('tasks').update({
-        declined_by: ctx.userId,
-        declined_reason: action.reason,
-        declined_at: declinedAt,
-      }).eq('id', action.id);
-      if (error) throwDb(error, 'Không gửi được từ chối.');
-      const log = buildLog(ctx, 'đã từ chối nhận', 'task', task.id, task.title);
-      await insertLog(sb, ctx, log);
-      const leaderId = state.projects.find((p) => p.id === task.projectId)?.managerId;
-      await notifyDeclined(sb, ctx, task, action.reason, leaderId);
-      return { ...action, log };
-    }
-
-    case 'TASK_AUTO_ACCEPT': {
-      const task = state.tasks.find((t) => t.id === action.id);
-      if (!task) return action;
-      // Chỉ đổi trạng thái + log riêng; không gửi thông báo (theo kế hoạch đã duyệt).
-      const { error } = await sb.from('tasks').update({
-        status: 'in_progress',
-        completed_at: null,
-        declined_by: null,
-        declined_reason: null,
-        declined_at: null,
-      }).eq('id', action.id);
-      if (error) throwDb(error, 'Không tự động xác nhận được nhiệm vụ.');
-      const log = buildLog(ctx, 'đã được hệ thống tự động xác nhận thực hiện (quá 12h không phản hồi)', 'task', task.id, task.title);
-      await insertLog(sb, ctx, log);
-      return { ...action, log };
+      if (!task) throw new Error('Không tìm thấy nhiệm vụ.');
+      const declined = action.type === 'TASK_DECLINE';
+      const { error } = await sb.rpc('nexus_respond_to_task', {
+        task_id: task.id, previous_status: task.status,
+        next_status: declined ? task.status : action.status, reason: declined ? action.reason : null,
+      });
+      if (error) throwDb(error, 'Không cập nhật được phản hồi.');
+      return action;
     }
 
     case 'TASK_DELETE': {
-      const { error } = await sb.from('tasks').delete().eq('id', action.id);
+      const { error } = await sb.from('tasks').delete().eq('id', action.id).select('id').single();
       if (error) throwDb(error, 'Không xóa được nhiệm vụ.');
       return action;
     }
@@ -1151,7 +884,7 @@ export async function persistAction(
     case 'CHECKLIST_TOGGLE': {
       const item = state.checklists.find((c) => c.id === action.id);
       if (!item) return action;
-      const { error } = await sb.from('task_checklists').update({ done: !item.done }).eq('id', action.id);
+      const { error } = await sb.from('task_checklists').update({ done: !item.done }).eq('id', action.id).select('id').single();
       if (error) throwDb(error, 'Không cập nhật được checklist.');
       return action;
     }
@@ -1266,6 +999,7 @@ export async function persistAction(
     }
 
     case 'DOC_ADD': {
+      const projectWorkspace = state.projects.find((p) => p.id === action.projectId)?.workspaceId ?? ctx.workspaceId;
       const doc: Document = {
         id: newId(),
         title: action.title,
@@ -1281,14 +1015,13 @@ export async function persistAction(
       };
       const row: Record<string, unknown> = {
         id: doc.id,
-        workspace_id: ctx.workspaceId,
+        workspace_id: projectWorkspace,
         project_id: doc.projectId ?? null,
         title: doc.title,
         content: doc.content,
         author_id: doc.authorId,
       };
-      // Chỉ gửi kèm các cột file khi có tệp đính kèm — tài liệu chữ vẫn tạo được
-      // ngay cả khi user chưa chạy SQL thêm cột file_* (nexus-part1-db.sql).
+      // Tài liệu chữ và tệp tải lên dùng chung bảng documents.
       if (doc.fileUrl) {
         row.file_url = doc.fileUrl;
         row.file_name = doc.fileName ?? null;
@@ -1303,14 +1036,14 @@ export async function persistAction(
     case 'DOC_UPDATE': {
       const { error } = await sb.from('documents')
         .update({ title: action.title, content: action.content })
-        .eq('id', action.id);
+        .eq('id', action.id).select('id').single();
       if (error) throwDb(error, 'Không cập nhật được tài liệu.');
       return action;
     }
 
     case 'DOC_DELETE': {
       const doc = state.documents.find((d) => d.id === action.id);
-      const { error } = await sb.from('documents').delete().eq('id', action.id);
+      const { error } = await sb.from('documents').delete().eq('id', action.id).select('id').single();
       if (error) throwDb(error, 'Không xóa được tài liệu.');
       // Xóa luôn file trong Storage nếu tài liệu có tệp đính kèm (lỗi thì bỏ qua).
       if (doc?.fileUrl) {
@@ -1329,8 +1062,6 @@ export async function persistAction(
         (r) => r.type === 'join_project' && r.projectId === action.projectId && r.requestedBy === ctx.userId && r.status === 'pending',
       );
       if (dup) throw new Error('Bạn đã gửi yêu cầu tham gia dự án này rồi.');
-      // Lưu đơn xin vào để Leader duyệt (loại 'join_project' — cần chạy SQL
-      // nexus-join-request-db.sql để DB chấp nhận loại này, xem ghi chú DB).
       const req: ProjectRequest = {
         id: newId(),
         workspaceId: ctx.workspaceId,
@@ -1351,15 +1082,6 @@ export async function persistAction(
         requested_by: ctx.userId,
       });
       if (rErr) throwDb(rErr, 'Không gửi được yêu cầu tham gia.');
-      const { error } = await sb.from('notifications').insert({
-        id: newId(),
-        user_id: project.managerId,
-        kind: 'member',
-        title: 'Có người xin tham gia dự án',
-        body: `${ctx.userName} xin tham gia dự án "${project.name}". Mở chi tiết dự án để duyệt yêu cầu.`,
-        link: `/user/projects/${project.id}`,
-      });
-      if (error) throwDb(error, 'Không gửi được yêu cầu tham gia.');
       return { ...action, request: req };
     }
 

@@ -1,6 +1,6 @@
-import { useEffect, useMemo } from 'react';
-import { AlertTriangle, CalendarDays, CheckCheck, Clock, Inbox } from 'lucide-react';
-import { runAutoAcceptCheck, useApp, useCurrentUser } from '../../store/AppContext';
+import { useMemo } from 'react';
+import { AlertTriangle, CalendarDays, CheckCheck, Clock, Inbox, InboxIcon, ShieldCheck, XCircle } from 'lucide-react';
+import { useApp, useCurrentUser } from '../../store/AppContext';
 import { visibleProjects } from '../../lib/roles';
 import { useUI } from '../../components/layout/UIContext';
 import type { Task } from '../../types';
@@ -8,29 +8,29 @@ import { Badge } from '../../components/ui/badge';
 import { EmptyState, PageHeader } from '../../components/ui/feedback';
 import { dueLabel, isOverdue } from '../../lib/format';
 import { MyTaskRow } from './MyTaskRow';
+import { needsTaskResponse } from './helpers';
 
 export { ProjectTaskBoard } from './ProjectTaskBoard';
 
 export function MyTasksPage() {
-  const { state, dispatch } = useApp();
+  const { state } = useApp();
   const { openTask } = useUI();
   const me = useCurrentUser();
-
-  // Tự động nhận sau 12h — kiểm tra lại khi mở tab (phòng phiên làm việc dài
-  // quá 12h mà không có thay đổi dữ liệu nào kích hoạt kiểm tra ở AppProvider).
-  // Chỉ chạy lúc mount nên cố tình không đưa state.tasks vào deps.
-  // eslint-disable-next-line react-hooks/exhaustive-deps
-  useEffect(() => {
-    void runAutoAcceptCheck(state.tasks, dispatch);
-  }, [dispatch]);
 
   const groups = useMemo(() => {
     // Chỉ tính nhiệm vụ trong các dự án mình được thấy (đã tham gia; Admin thấy tất cả).
     const visibleIds = new Set(visibleProjects(state.projects, me).map((p) => p.id));
     const mine = state.tasks.filter((t) => t.assigneeIds.includes(me.id) && visibleIds.has(t.projectId));
-    const g: Record<'overdue' | 'today' | 'upcoming' | 'done', Task[]> = { overdue: [], today: [], upcoming: [], done: [] };
+    const g = {
+      assigned: [] as Task[], overdue: [] as Task[], today: [] as Task[], upcoming: [] as Task[],
+      active: [] as Task[], review: [] as Task[], declined: [] as Task[], done: [] as Task[],
+    };
     for (const t of mine) {
       if (t.status === 'done') g.done.push(t);
+      else if (t.responses?.[me.id]?.status === 'declined' || (!t.responses && t.declinedBy === me.id)) g.declined.push(t);
+      else if (t.status === 'in_review') g.review.push(t);
+      else if (needsTaskResponse(t, me.id)) g.assigned.push(t);
+      else if (t.status === 'in_progress') g.active.push(t);
       else if (isOverdue(t.dueDate, t.status)) g.overdue.push(t);
       else if (dueLabel(t.dueDate, t.status).tone === 'today') g.today.push(t);
       else g.upcoming.push(t);
@@ -40,12 +40,16 @@ export function MyTasksPage() {
     return g;
   }, [state.tasks, state.projects, me]);
 
-  const total = groups.overdue.length + groups.today.length + groups.upcoming.length + groups.done.length;
+  const total = Object.values(groups).reduce((sum, items) => sum + items.length, 0);
 
   const sections = [
+    { key: 'assigned', title: 'Chờ phản hồi', icon: <InboxIcon className="h-4 w-4 text-primary" /> },
+    { key: 'active', title: 'Đang thực hiện', icon: <Clock className="h-4 w-4 text-primary" /> },
     { key: 'overdue', title: 'Quá hạn', icon: <AlertTriangle className="h-4 w-4 text-destructive" /> },
     { key: 'today', title: 'Hôm nay', icon: <CalendarDays className="h-4 w-4 text-warning" /> },
     { key: 'upcoming', title: 'Sắp đến hạn', icon: <Clock className="h-4 w-4 text-primary" /> },
+    { key: 'review', title: 'Chờ duyệt', icon: <ShieldCheck className="h-4 w-4 text-warning" /> },
+    { key: 'declined', title: 'Đã từ chối', icon: <XCircle className="h-4 w-4 text-destructive" /> },
     { key: 'done', title: 'Đã hoàn thành', icon: <CheckCheck className="h-4 w-4 text-success" /> },
   ] as const;
 
@@ -63,8 +67,8 @@ export function MyTasksPage() {
         sections.map(
           (s) =>
             groups[s.key].length > 0 && (
-              <section key={s.key}>
-                <h2 className="mb-2 flex items-center gap-2 text-sm font-semibold">
+              <section key={s.key} className="rounded-xl border bg-muted/40 p-3 sm:p-4">
+                <h2 className="mb-3 flex items-center gap-2 text-base font-semibold">
                   {s.icon}
                   {s.title}
                   <Badge tone="muted">{groups[s.key].length}</Badge>

@@ -4,7 +4,6 @@ import { Button } from '../../components/ui/button';
 import { canAccessAdmin } from '../../lib/roles';
 
 export { AdminShell } from './AdminShell';
-export { AdminOverviewPage } from './AdminOverviewPage';
 export { ApprovalsPage } from './ApprovalsPage';
 export { AdminLogsPage } from './AdminLogsPage';
 export { AdminSettingsPage } from './AdminSettingsPage';

@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import type { ReactNode } from 'react';
-import { Link } from 'react-router-dom';
+import { Link, useLocation } from 'react-router-dom';
 import {
   CalendarDays, Eye, FileText, Flag, History, Link2, ListChecks,
   MessageSquare, Paperclip, Pencil, Save, Send, Tag, Timer, Trash2, Users, X, XCircle,
@@ -98,7 +98,8 @@ function TaskDrawerBody({ task, onClose }: { task: Task; onClose: () => void }) 
   // ngoại trừ đổi trạng thái nhiệm vụ được giao cho mình và bình luận/checklist.
   const canManage = !!project && canManageTaskForProject(project, me);
   const isAssignee = task.assigneeIds.includes(me.id);
-  const canChangeStatus = canManage || isAssignee;
+  const { pathname } = useLocation();
+  const [moving, setMoving] = useState(false);
   // Drawer mở ra ở dạng chỉ xem cho mọi người (kể cả Leader/Admin); bấm
   // "Chỉnh sửa" ở footer mới sang dạng sửa. Thành viên không có nút này.
   const [editing, setEditing] = useState(false);
@@ -138,22 +139,18 @@ function TaskDrawerBody({ task, onClose }: { task: Task; onClose: () => void }) 
   );
   const due = dueLabel(task.dueDate, task.status);
   const creatorName = userById(state.users, task.creatorId)?.name ?? '—';
-  const declinerName = task.declinedBy ? userById(state.users, task.declinedBy)?.name ?? '—' : null;
+  const declines = Object.entries(task.responses ?? {}).filter(([, response]) => response.status === 'declined');
+  if (!task.responses && task.declinedBy) {
+    declines.push([task.declinedBy, { status: 'declined', reason: task.declinedReason ?? undefined, at: task.declinedAt ?? undefined }]);
+  }
 
-  const saveTitle = async () => {
-    const t = title.trim();
-    if (t && t !== task.title) {
-      const ok = await update({ title: t });
-      if (ok) toast('Đã cập nhật tiêu đề');
-    } else {
-      setTitle(task.title);
-    }
-  };
-
-  const saveDescription = async () => {
-    if (description !== task.description) {
-      const ok = await update({ description });
-      if (ok) toast('Đã lưu mô tả');
+  const move = async (status: TaskStatus) => {
+    setMoving(true);
+    try {
+      const ok = await dispatch({ type: 'TASK_MOVE', id: task.id, status });
+      if (ok) toast('Đã cập nhật trạng thái', TASK_STATUSES.find((item) => item.value === status)?.label);
+    } finally {
+      setMoving(false);
     }
   };
 
@@ -226,8 +223,6 @@ function TaskDrawerBody({ task, onClose }: { task: Task; onClose: () => void }) 
             <input
               value={title}
               onChange={(e) => setTitle(e.target.value)}
-              onBlur={saveTitle}
-              onKeyDown={(e) => e.key === 'Enter' && (e.target as HTMLInputElement).blur()}
               className="mt-2 w-full rounded-md bg-transparent px-2 py-1 text-lg font-semibold outline-none hover:bg-accent/50 focus:bg-accent/50"
               aria-label="Tiêu đề nhiệm vụ"
             />
@@ -242,8 +237,8 @@ function TaskDrawerBody({ task, onClose }: { task: Task; onClose: () => void }) 
 
       {/* Trạng thái + ưu tiên */}
       <div className="flex flex-wrap items-center gap-2 border-b p-4">
-        {canChangeStatus && (!canManage || editing) ? (
-          <Select value={task.status} onChange={async (e) => { const ok = await update({ status: e.target.value as TaskStatus }); if (ok) toast('Đã cập nhật trạng thái'); }} className="w-auto" aria-label="Trạng thái">
+        {canEdit ? (
+          <Select value={task.status} onChange={(e) => void move(e.target.value as TaskStatus)} disabled={moving} className="w-auto" aria-label="Trạng thái">
             {TASK_STATUSES.map((s) => (
               <option key={s.value} value={s.value}>{s.label}</option>
             ))}
@@ -267,20 +262,21 @@ function TaskDrawerBody({ task, onClose }: { task: Task; onClose: () => void }) 
       </div>
 
       {/* Thông tin từ chối nhận (nếu có) */}
-      {task.declinedBy && (
+      {declines.length > 0 && (
         <div className="border-b border-destructive/30 bg-destructive/5 p-4">
           <p className="flex items-center gap-2 text-sm font-medium text-destructive">
             <XCircle className="h-4 w-4" />
             Đã từ chối nhận nhiệm vụ
           </p>
-          <p className="mt-1.5 text-sm text-muted-foreground">
-            {declinerName}
-            {task.declinedAt ? ` · ${fmtDateTime(task.declinedAt)}` : ''}
-          </p>
-          {task.declinedReason && <p className="mt-1 text-sm">Lý do: {task.declinedReason}</p>}
-          <p className="mt-1.5 text-xs text-muted-foreground">
-            Leader có thể dời deadline hoặc đổi người thực hiện ở mục Thông tin bên dưới.
-          </p>
+          <ul className="mt-2 space-y-2 text-sm">
+            {declines.map(([id, response]) => (
+              <li key={id}>
+                <span className="font-medium">{userById(state.users, id)?.name ?? 'Thành viên'}</span>
+                {response.at && <span className="text-muted-foreground"> · {fmtDateTime(response.at)}</span>}
+                {response.reason && <p className="break-words">{response.reason}</p>}
+              </li>
+            ))}
+          </ul>
         </div>
       )}
 
@@ -411,11 +407,7 @@ function TaskDrawerBody({ task, onClose }: { task: Task; onClose: () => void }) 
         </Section>
 
         {/* Mô tả */}
-        <Section icon={<FileText className="h-4 w-4" />} title="Mô tả" action={
-          canEdit ? (
-            <Button size="sm" variant="outline" disabled={description === task.description} onClick={saveDescription}>Lưu</Button>
-          ) : undefined
-        }>
+        <Section icon={<FileText className="h-4 w-4" />} title="Mô tả">
           {canEdit ? (
             <Textarea value={description} onChange={(e) => setDescription(e.target.value)} rows={4} placeholder="Thêm mô tả chi tiết..." />
           ) : (
@@ -556,7 +548,19 @@ function TaskDrawerBody({ task, onClose }: { task: Task; onClose: () => void }) 
         </Section>
       </div>
 
-      {/* Footer — Leader/Admin mở ra ở dạng chỉ xem, bấm "Chỉnh sửa" mới hiện Xóa / Cập nhật */}
+      {canManage && task.status === 'in_review' && !editing && (
+        <div className="flex flex-wrap justify-end gap-2 border-t bg-accent/40 px-4 py-3">
+          <Button variant="outline" disabled={moving} onClick={() => void move('in_progress')}>Trả về thực hiện</Button>
+          <Button loading={moving} onClick={() => void move('done')}>Duyệt hoàn thành</Button>
+        </div>
+      )}
+      {!canManage && isAssignee && pathname !== '/user/my-tasks' && (task.status === 'todo' || task.status === 'in_progress')
+        && task.responses?.[me.id]?.status !== 'declined' && (
+        <div className="flex justify-end border-t px-4 py-3">
+          <Button loading={moving} onClick={() => void move('in_review')}>Gửi chờ duyệt</Button>
+        </div>
+      )}
+
       {canManage && (
         <div className="flex gap-2 border-t p-4">
           {!editing ? (
@@ -571,8 +575,6 @@ function TaskDrawerBody({ task, onClose }: { task: Task; onClose: () => void }) 
               <Button
                 className="flex-1"
                 disabled={!hasPendingEdits}
-                // Chặn blur của ô tiêu đề để không lưu trùng 2 lần (blur lưu 1 lần, bấm nút lưu 1 lần nữa).
-                onMouseDown={(e) => e.preventDefault()}
                 onClick={saveAll}
               >
                 <Save className="h-4 w-4" />Cập nhật

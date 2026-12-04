@@ -23,7 +23,7 @@ export function Switch({ checked, onChange, className }: { checked: boolean; onC
   );
 }
 
-export function Checkbox({ checked, onChange, className, disabled, indeterminate }: {
+export function Checkbox({ checked, onChange, className, disabled, indeterminate, label }: {
   checked: boolean;
   onChange: (v: boolean) => void;
   className?: string;
@@ -31,11 +31,13 @@ export function Checkbox({ checked, onChange, className, disabled, indeterminate
   disabled?: boolean;
   /** Trạng thái chờ (vd. nhiệm vụ đang chờ duyệt): hiện dấu trừ màu vàng. */
   indeterminate?: boolean;
+  label?: string;
 }) {
   return (
     <button
       type="button"
       role="checkbox"
+      aria-label={label}
       aria-checked={indeterminate ? 'mixed' : checked}
       disabled={disabled}
       onClick={(e) => { e.stopPropagation(); if (disabled) return; onChange(!checked); }}

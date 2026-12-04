@@ -140,7 +140,7 @@ export function ProjectTaskBoard({ projectId }: { projectId: string }) {
       <TaskForm
         open={formOpen}
         onClose={() => setFormOpen(false)}
-        defaultProjectId={projectId}
+        projectId={projectId}
       />
     </div>
   );

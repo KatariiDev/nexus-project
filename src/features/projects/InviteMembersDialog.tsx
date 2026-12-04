@@ -30,7 +30,7 @@ export function InviteMembersDialog({ project, open, onClose }: { project: Proje
     () => state.projectRequests.filter((r) => r.type === 'invite_member' && r.projectId === project.id && r.status === 'pending'),
     [state.projectRequests, project.id],
   );
-  const pendingInviteeIds = useMemo(() => new Set(pendingInvites.map((r) => r.payload.invitee_id)), [pendingInvites]);
+  const pendingInviteeIds = useMemo(() => new Set(pendingInvites.filter((r) => Date.parse(r.payload.expires_at ?? '') > now.getTime()).map((r) => r.payload.invitee_id)), [pendingInvites, now]);
 
   const candidates = useMemo(() => {
     const q = query.trim().toLowerCase();

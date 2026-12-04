@@ -1,5 +1,5 @@
 import { Link, useLocation, useNavigate } from 'react-router-dom';
-import { Search, Bell, Sun, Moon, ChevronRight, LogOut, Settings as SettingsIcon, ShieldCheck } from 'lucide-react';
+import { Search, Menu, Bell, Sun, Moon, ChevronRight, LogOut, Settings as SettingsIcon, ShieldCheck } from 'lucide-react';
 import { useApp, useCurrentUser } from '../../store/AppContext';
 import { canAccessAdmin } from '../../lib/roles';
 import { Avatar } from '../ui/avatar';
@@ -22,26 +22,31 @@ const CRUMBS: Record<string, string> = {
   logs: 'Nhật ký',
 };
 
-export function Header({ onOpenSearch }: { onOpenSearch: () => void }) {
+export function Header({ onOpenSearch, menuOpen, onToggleMenu }: {
+  onOpenSearch: () => void; menuOpen: boolean; onToggleMenu: () => void;
+}) {
   const { state, dispatch, signOut } = useApp();
   const user = useCurrentUser();
-  const isAdmin = canAccessAdmin(user.role);
+  const isAdmin = canAccessAdmin(user.role, user.isSuperAdmin);
   const location = useLocation();
   const navigate = useNavigate();
 
   const parts = location.pathname.split('/').filter(Boolean);
   // Bỏ tiền tố /user hoặc /admin, lấy đúng tên tab đang mở.
   const seg = parts[1] ?? '';
-  const crumb = CRUMBS[seg] ?? 'Nexus';
+  const adminArea = parts[0] === 'admin';
+  const crumb = adminArea && seg === 'settings' ? 'Cấu hình' : CRUMBS[seg] ?? 'Tổng quan';
   const notifs = state.notifications.filter((n) => n.userId === state.currentUserId).slice(0, 6);
   const unread = state.notifications.filter((n) => n.userId === state.currentUserId && !n.read).length;
 
   return (
-    <header className="flex h-16 shrink-0 items-center gap-3 border-b bg-card px-4 sm:px-6">
-      <nav className="flex items-center gap-1.5 text-sm">
-        <Link to="/user" className="text-muted-foreground hover:text-foreground">Nexus</Link>
-        <ChevronRight className="h-3.5 w-3.5 text-muted-foreground" />
-        <span className="font-semibold">{crumb}</span>
+    <header className="workspace-header">
+      <button type="button" className="workspace-menu" aria-label="Điều hướng" aria-expanded={menuOpen}
+        aria-controls="workspace-navigation" onClick={onToggleMenu}><Menu className="h-5 w-5" /></button>
+      <nav className="flex min-w-0 items-center gap-1.5 text-sm" aria-label="Đường dẫn">
+        <Link to={adminArea ? "/admin/overview" : "/user"} className="hidden text-muted-foreground hover:text-foreground sm:block">{adminArea ? 'Quản trị' : 'Nexus'}</Link>
+        <ChevronRight className="hidden h-3.5 w-3.5 shrink-0 text-muted-foreground sm:block" />
+        <span className="truncate font-semibold" aria-current="page">{crumb}</span>
       </nav>
 
       <div className="flex-1" />
@@ -63,7 +68,7 @@ export function Header({ onOpenSearch }: { onOpenSearch: () => void }) {
       </button>
 
       <Dropdown
-        panelClassName="w-[380px] max-w-[calc(100vw-2rem)]"
+        panelClassName="workspace-notification-panel w-[420px] max-w-[calc(100vw-2rem)]"
         trigger={
           <button className="relative rounded-md p-2 hover:bg-accent text-muted-foreground" aria-label="Thông báo">
             <Bell className="h-5 w-5" />
@@ -85,9 +90,11 @@ export function Header({ onOpenSearch }: { onOpenSearch: () => void }) {
               if (!n.link) return;
               // Thông báo xin tham gia dự án: mở thẳng tab Hoạt động của dự án đó.
               if (n.kind === 'member' && /^\/user\/projects\/[^/?#]+$/.test(n.link)) {
-                navigate(n.link, { state: { tab: 'activity' } });
-              } else {
+                navigate(`${n.link}?tab=activity`);
+              } else if (!n.link.startsWith('/admin/') || isAdmin) {
                 navigate(n.link);
+              } else {
+                navigate('/user/projects');
               }
             }}
             className="flex w-full items-start gap-2 rounded-md px-2.5 py-2 text-left hover:bg-accent"
@@ -114,10 +121,10 @@ export function Header({ onOpenSearch }: { onOpenSearch: () => void }) {
 
       <Dropdown
         trigger={
-          <button className="flex items-center gap-2 rounded-full py-0.5 pl-0.5 pr-2 transition hover:bg-accent focus:outline-none">
+          <button aria-label="Menu tài khoản" className="flex items-center gap-2 rounded-full py-0.5 pl-0.5 pr-2 transition hover:bg-accent focus:outline-none">
             <Avatar name={user.name} avatarUrl={user.avatarUrl} size="sm" />
             {isAdmin && (
-              <span className="inline-flex items-center gap-1 rounded-full bg-primary/10 px-2 py-0.5 text-xs font-semibold text-primary">
+              <span className="hidden items-center gap-1 rounded-full bg-primary/10 sm:inline-flex px-2 py-0.5 text-xs font-semibold text-primary">
                 <ShieldCheck className="h-3.5 w-3.5" />
                 Admin
               </span>

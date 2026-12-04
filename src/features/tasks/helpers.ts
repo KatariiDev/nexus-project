@@ -22,3 +22,9 @@ export const dueToneClass: Record<string, string> = {
   normal: 'text-muted-foreground',
   done: 'text-success',
 };
+
+export function needsTaskResponse(task: Task, userId: string): boolean {
+  if (task.status !== 'todo' && task.status !== 'in_progress') return false;
+  if (!task.responses) return task.status === 'todo' && task.declinedBy !== userId;
+  return !task.responses[userId];
+}

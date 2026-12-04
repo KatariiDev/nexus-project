@@ -1,5 +1,5 @@
 import { BrowserRouter, Routes, Route, Navigate, useLocation, useNavigate, useParams } from 'react-router-dom';
-import { useEffect, useRef } from 'react';
+import { lazy, useEffect, useRef } from 'react';
 import { Hexagon } from 'lucide-react';
 import { taskById, useApp, useCurrentUser } from './store/AppContext';
 import { useUI } from './components/layout/UIContext';
@@ -7,15 +7,17 @@ import { canAccessAdmin, visibleProjects } from './lib/roles';
 import { toast } from './components/ui/toast';
 import { AppShell } from './components/layout/AppShell';
 import { LoginPage, RegisterPage, ForgotPasswordPage } from './features/auth/AuthPages';
-import { DashboardPage } from './features/dashboard/DashboardPage';
 import { ProjectsPage, ProjectDetailPage } from './features/projects/ProjectsPage';
 import { MyTasksPage } from './features/tasks/TasksPage';
-import { CalendarPage } from './features/calendar/CalendarPage';
-import { GanttPage } from './features/timeline/GanttPage';
 import { TeamPage } from './features/team/TeamPage';
 import { NotificationsPage } from './features/notifications/NotificationsPage';
 import { SettingsPage } from './features/settings/SettingsPage';
-import { AdminShell, AdminOverviewPage, ApprovalsPage, AdminLogsPage, AdminSettingsPage, RequireAdmin } from './features/admin/AdminPages';
+import { AdminShell, ApprovalsPage, AdminLogsPage, AdminSettingsPage, RequireAdmin } from './features/admin/AdminPages';
+
+const DashboardPage = lazy(() => import('./features/dashboard/DashboardPage').then((module) => ({ default: module.DashboardPage })));
+const AdminOverviewPage = lazy(() => import('./features/admin/AdminOverviewPage').then((module) => ({ default: module.AdminOverviewPage })));
+const CalendarPage = lazy(() => import('./features/calendar/CalendarPage').then((module) => ({ default: module.CalendarPage })));
+const GanttPage = lazy(() => import('./features/timeline/GanttPage').then((module) => ({ default: module.GanttPage })));
 
 /** Màn hình chờ chung khi app đang tải dữ liệu. */
 function LoadingScreen() {
@@ -91,6 +93,8 @@ function TaskDeepLink() {
       task && visibleProjects(state.projects, me).some((p) => p.id === task.projectId);
     if (task && visible) {
       openTask(task.id);
+      navigate(`${canAccessAdmin(me.role, me.isSuperAdmin) ? '/admin' : '/user'}/projects/${task.projectId}?tab=tasks`, { replace: true });
+      return;
     } else {
       toast(
         'Không mở được nhiệm vụ này',
@@ -175,6 +179,7 @@ export default function App() {
           <Route path="approvals" element={<ApprovalsPage />} />
           <Route path="users" element={<TeamPage />} />
           <Route path="projects" element={<ProjectsPage />} />
+          <Route path="projects/:id" element={<ProjectDetailPage />} />
           <Route path="logs" element={<AdminLogsPage />} />
           <Route path="settings" element={<AdminSettingsPage />} />
         </Route>
