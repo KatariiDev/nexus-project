@@ -1,5 +1,5 @@
 import { useMemo, useState } from 'react';
-import { useNavigate } from 'react-router-dom';
+import { useMatch, useNavigate } from 'react-router-dom';
 import {
   Archive, ArchiveRestore, ChevronLeft, ChevronRight, FolderOpen, LayoutGrid, List, Pencil, Plus,
   Search, Trash2, UserPlus,
@@ -16,13 +16,12 @@ import { Progress } from '../../components/ui/progress';
 import { ProjectColorBar } from '../../components/ui/color-dot';
 import { ConfirmDialog, EmptyState, PageHeader } from '../../components/ui/feedback';
 import { toast } from '../../components/ui/toast';
-import { dueLabel } from '../../lib/format';
 import { PRIORITIES, PROJECT_STATUSES } from '../../types';
 import type { Priority, Project, ProjectStatus } from '../../types';
 import { ProjectForm } from './ProjectForm';
 import { cn, newId } from '../../lib/utils';
 import { ProjectCard } from './ProjectCard';
-import { DUE_TONE_CLASS } from './helpers';
+import { DUE_TONE_CLASS, projectDueLabel } from './helpers';
 
 export { ProjectDetailPage } from './ProjectDetailPage';
 
@@ -40,6 +39,7 @@ export function ProjectsPage() {
   const canCreate = canDirect || canRequest;
   const isAdmin = canAccessAdmin(me.role, me.isSuperAdmin);
   const navigate = useNavigate();
+  const projectBase = useMatch('/admin/*') ? '/admin/projects' : '/user/projects';
   const [query, setQuery] = useState('');
   const [statusFilter, setStatusFilter] = useState<'all' | ProjectStatus>('all');
   const [priorityFilter, setPriorityFilter] = useState<'all' | Priority>('all');
@@ -107,7 +107,7 @@ export function ProjectsPage() {
       canEdit: isAdmin || leader,
       // Admin xóa trực tiếp; Leader gửi yêu cầu xóa để Admin duyệt.
       deleteMode: (isAdmin ? 'direct' : leader ? 'request' : 'none') as 'direct' | 'request' | 'none',
-      canJoin: !isAdmin && !isProjectMember(p, me.id),
+      canJoin: !isAdmin && !isProjectMember(p, me.id) && p.status !== 'archived',
     };
   };
 
@@ -155,7 +155,7 @@ export function ProjectsPage() {
     <div className="flex flex-col gap-5">
       <PageHeader
         title="Dự án"
-        desc={`${filtered.length} dự án · Quản lý toàn bộ dự án của workspace`}
+        desc={`${filtered.length} dự án trong phạm vi đang xem`}
         actions={
           canCreate ? (
             <Button onClick={openCreate}>
@@ -172,7 +172,7 @@ export function ProjectsPage() {
             <div className="relative flex-1">
               <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
               <Input
-                className="pl-9"
+                className="pl-9" aria-label="Tìm dự án"
                 placeholder="Tìm kiếm theo tên, mã hoặc mô tả..."
                 value={query}
                 onChange={(e) => {
@@ -318,7 +318,7 @@ export function ProjectsPage() {
                   <th className="px-4 py-3 font-medium">Ưu tiên</th>
                   <th className="px-4 py-3 font-medium">Tiến độ</th>
                   <th className="px-4 py-3 font-medium">Chủ dự án</th>
-                  <th className="px-4 py-3 font-medium">Hạn</th>
+                  <th className="px-4 py-3 font-medium">Hạn dự án</th>
                   <th className="px-4 py-3 text-right font-medium">Thao tác</th>
                 </tr>
               </thead>
@@ -326,11 +326,11 @@ export function ProjectsPage() {
                 {pageItems.map((p) => {
                   const progress = projectProgress(state.tasks, p.id);
                   const manager = userById(state.users, p.managerId);
-                  const due = dueLabel(p.endDate, p.status === 'completed' ? 'done' : undefined);
+                  const due = projectDueLabel(p);
                   const perms = permsFor(p);
                   const joined = pendingJoinIds.has(p.id) || joinRequested.includes(p.id);
                   return (
-                    <tr key={p.id} onClick={() => navigate(`/user/projects/${p.id}`)} className="cursor-pointer border-b last:border-0 hover:bg-accent/50">
+                    <tr key={p.id} onClick={() => navigate(`${projectBase}/${p.id}`)} className="cursor-pointer border-b last:border-0 hover:bg-accent/50">
                       <td className="px-4 py-3">
                         <div className="flex items-center gap-2.5">
                           <ProjectColorBar color={p.color} />

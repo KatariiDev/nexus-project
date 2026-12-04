@@ -13,14 +13,12 @@ import { Avatar } from '../../components/ui/avatar';
 import { ColorDot } from '../../components/ui/color-dot';
 import { toast } from '../../components/ui/toast';
 import { newId } from '../../lib/utils';
-import { visibleProjects } from '../../lib/roles';
 import { dateInputToISO, isoToDateInput } from '../../lib/format';
 import { nextTaskCode } from './helpers';
 
 const formSchema = z.object({
-  title: z.string().min(3, 'Tiêu đề phải có ít nhất 3 ký tự'),
+  title: z.string().trim().min(3, 'Tiêu đề phải có ít nhất 3 ký tự'),
   description: z.string().default(''),
-  projectId: z.string().min(1, 'Vui lòng chọn dự án'),
   assigneeIds: z.array(z.string()).default([]),
   status: z.enum(['todo', 'in_progress', 'in_review', 'done']).default('todo'),
   priority: z.enum(['low', 'medium', 'high', 'urgent']).default('medium'),
@@ -31,22 +29,18 @@ const formSchema = z.object({
 
 type FormValues = z.input<typeof formSchema>;
 
-export function TaskForm({ open, onClose, initial, defaultProjectId }: {
+export function TaskForm({ open, onClose, initial, projectId }: {
   open: boolean;
   onClose: () => void;
   initial?: Task;
-  defaultProjectId?: string;
+  projectId: string;
 }) {
   const { state, dispatch } = useApp();
   const me = useCurrentUser();
 
-  // Chỉ chọn dự án mình đã tham gia (Admin thấy tất cả).
-  const visibleProjectsList = useMemo(() => visibleProjects(state.projects, me), [state.projects, me]);
-
   const getDefaults = (): FormValues => ({
     title: initial?.title ?? '',
     description: initial?.description ?? '',
-    projectId: initial?.projectId ?? defaultProjectId ?? visibleProjectsList[0]?.id ?? '',
     assigneeIds: initial?.assigneeIds ?? [],
     status: initial?.status ?? 'todo',
     priority: initial?.priority ?? 'medium',
@@ -55,14 +49,13 @@ export function TaskForm({ open, onClose, initial, defaultProjectId }: {
     labelIds: initial?.labelIds ?? [],
   });
 
-  const { register, control, handleSubmit, reset, watch, formState: { errors } } = useForm<FormValues>({
+  const { register, control, handleSubmit, reset, formState: { errors, isSubmitting } } = useForm<FormValues>({
     resolver: zodResolver(formSchema),
     defaultValues: getDefaults(),
   });
 
   // Chỉ giao nhiệm vụ cho thành viên của dự án đã chọn (Leader + memberIds).
-  const selectedProjectId = watch('projectId');
-  const selectedProject = projectById(state.projects, selectedProjectId ?? '');
+  const selectedProject = projectById(state.projects, projectId);
   const projectMembers = useMemo(() => {
     if (!selectedProject) return [];
     const ids = [selectedProject.managerId, ...selectedProject.memberIds];
@@ -75,9 +68,9 @@ export function TaskForm({ open, onClose, initial, defaultProjectId }: {
   }, [open]);
 
   const onSubmit = async (data: FormValues) => {
-    const project = projectById(state.projects, data.projectId);
+    const project = selectedProject;
     if (!project) {
-      toast('Không tìm thấy dự án', 'Vui lòng chọn lại dự án', 'error');
+      toast('Không tìm thấy dự án', 'Hãy quay lại danh sách dự án.', 'error');
       return;
     }
     const now = new Date().toISOString();
@@ -97,7 +90,6 @@ export function TaskForm({ open, onClose, initial, defaultProjectId }: {
           ...initial,
           title,
           description,
-          projectId: data.projectId,
           assigneeIds,
           status,
           priority,
@@ -106,14 +98,15 @@ export function TaskForm({ open, onClose, initial, defaultProjectId }: {
           labelIds,
         },
       });
-      if (ok) toast('Đã cập nhật nhiệm vụ', title);
+      if (!ok) return;
+      toast('Đã cập nhật nhiệm vụ', title);
     } else {
       const task: Task = {
         id: newId(),
         code: nextTaskCode(project.code, state.tasks),
         title,
         description,
-        projectId: data.projectId,
+        projectId,
         status,
         priority,
         assigneeIds,
@@ -126,7 +119,8 @@ export function TaskForm({ open, onClose, initial, defaultProjectId }: {
         updatedAt: now,
       };
       const ok = await dispatch({ type: 'TASK_ADD', task });
-      if (ok) toast('Đã tạo nhiệm vụ', `${task.code} · ${task.title}`);
+      if (!ok) return;
+      toast('Đã tạo nhiệm vụ', `${task.code} · ${task.title}`);
     }
     onClose();
   };
@@ -228,7 +222,7 @@ export function TaskForm({ open, onClose, initial, defaultProjectId }: {
         </DialogBody>
         <DialogFooter>
           <Button type="button" variant="outline" onClick={onClose}>Hủy</Button>
-          <Button type="submit">{initial ? 'Lưu thay đổi' : 'Tạo nhiệm vụ'}</Button>
+          <Button type="submit" loading={isSubmitting}>{initial ? 'Lưu thay đổi' : 'Tạo nhiệm vụ'}</Button>
         </DialogFooter>
       </form>
     </Dialog>

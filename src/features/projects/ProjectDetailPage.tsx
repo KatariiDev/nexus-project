@@ -1,5 +1,5 @@
 import { useMemo, useState } from 'react';
-import { useLocation, useNavigate, useParams } from 'react-router-dom';
+import { useLocation, useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import {
   Archive, ArchiveRestore, ChevronLeft, FolderOpen, List, Pause, Pencil, Play, Trash2, UserPlus,
 } from 'lucide-react';
@@ -25,6 +25,7 @@ import { ProjectTaskBoard } from '../tasks/TasksPage';
 import { ProjectDocuments } from '../documents/DocumentsPage';
 import { InviteMembersDialog } from './InviteMembersDialog';
 import { useNow } from '../../lib/hooks';
+import { projectDueLabel } from './helpers';
 
 type DetailTab = 'overview' | 'tasks' | 'documents' | 'activity';
 
@@ -40,10 +41,9 @@ export function ProjectDetailPage() {
   const me = useCurrentUser();
   const isAdmin = canAccessAdmin(me.role, me.isSuperAdmin);
   const navigate = useNavigate();
-  const initialTab = (location.state as { tab?: DetailTab } | null)?.tab;
-  const [tab, setTab] = useState<DetailTab>(
-    initialTab === 'tasks' || initialTab === 'documents' || initialTab === 'activity' ? initialTab : 'overview',
-  );
+  const projectBase = location.pathname.startsWith('/admin/') ? '/admin/projects' : '/user/projects';
+  const [searchParams, setSearchParams] = useSearchParams();
+  const tab = searchParams.get('tab') ?? (location.state as { tab?: DetailTab } | null)?.tab ?? 'overview';
   const [formOpen, setFormOpen] = useState(false);
   const [confirmDelete, setConfirmDelete] = useState(false);
   const [inviteOpen, setInviteOpen] = useState(false);
@@ -78,13 +78,13 @@ export function ProjectDetailPage() {
   const myInvite = useMemo(
     () =>
       project
-        ? state.projectRequests.find(
+        ? state.projectRequests.filter(
             (r) =>
               r.type === 'invite_member' &&
               r.projectId === project.id &&
               r.status === 'pending' &&
               r.payload.invitee_id === me.id,
-          )
+          ).sort((a, b) => b.createdAt.localeCompare(a.createdAt))[0]
         : undefined,
     [state.projectRequests, project, me.id],
   );
@@ -102,7 +102,7 @@ export function ProjectDetailPage() {
   if (!project) {
     return (
       <div className="flex flex-col gap-4">
-        <Button variant="outline" className="w-fit" onClick={() => navigate('/user/projects')}>
+        <Button variant="outline" className="w-fit" onClick={() => navigate(projectBase)}>
           <ChevronLeft className="h-4 w-4" /> Quay lại danh sách
         </Button>
         <EmptyState
@@ -118,8 +118,9 @@ export function ProjectDetailPage() {
   const progress = projectProgress(state.tasks, project.id);
   const done = tasks.filter((t) => t.status === 'done').length;
   const overdue = tasks.filter((t) => isOverdue(t.dueDate, t.status)).length;
+  const projectDue = projectDueLabel(project);
   const manager = userById(state.users, project.managerId);
-  const members = project.memberIds
+  const members = [...new Set([project.managerId, ...project.memberIds])]
     .map((mid) => userById(state.users, mid))
     .filter((u): u is NonNullable<typeof u> => Boolean(u));
   const activities = state.activityLogs
@@ -136,7 +137,7 @@ export function ProjectDetailPage() {
   const isMember = isProjectMember(project, me.id) || isAdmin;
   const canChangeStatus = canChangeProjectStatus(project, me);
   const canInvite = canInviteToProject(project, me);
-  const canJoin = !isAdmin && !isProjectMember(project, me.id);
+  const canJoin = !isAdmin && !isProjectMember(project, me.id) && !archived;
   // Admin xóa trực tiếp; Chủ dự án gửi yêu cầu xóa để Admin duyệt.
   const deleteMode = (isAdmin ? 'direct' : isLeader ? 'request' : 'none') as 'direct' | 'request' | 'none';
   const docs = state.documents.filter((d) => d.projectId === project.id);
@@ -152,7 +153,7 @@ export function ProjectDetailPage() {
         ] as { value: DetailTab; label: string }[]
       : []),
   ];
-  const effectiveTab = visibleTabs.some((t) => t.value === tab) ? tab : 'overview';
+  const effectiveTab = visibleTabs.find((t) => t.value === tab)?.value ?? 'overview';
 
   const toggleArchive = async () => {
     const ok = await dispatch({ type: 'PROJECT_UPDATE', project: { ...project, status: archived ? 'active' : 'archived' } });
@@ -162,7 +163,9 @@ export function ProjectDetailPage() {
   const handleDelete = async () => {
     if (isAdmin) {
       const ok = await dispatch({ type: 'PROJECT_DELETE', id: project.id });
-      if (ok) toast('Đã xóa dự án', project.name, 'success');
+      if (!ok) return;
+      toast('Đã xóa dự án', project.name, 'success');
+      navigate(projectBase);
     } else {
       // Chủ dự án: gửi yêu cầu để Admin phê duyệt.
       const ok = await dispatch({
@@ -178,10 +181,10 @@ export function ProjectDetailPage() {
           createdAt: new Date().toISOString(),
         },
       });
-      if (ok) toast('Đã gửi yêu cầu xóa dự án', 'Admin sẽ phê duyệt trong trang Quản trị.');
+      if (!ok) return;
+      toast('Đã gửi yêu cầu xóa dự án', 'Admin sẽ phê duyệt trong trang Quản trị.');
     }
     setConfirmDelete(false);
-    navigate('/user/projects');
   };
 
   /** Chỉ Chủ dự án + Admin được đổi trạng thái trực tiếp (tạm dừng/tiếp tục). */
@@ -251,12 +254,12 @@ export function ProjectDetailPage() {
     { label: 'Tiến độ', value: `${progress}%`, extra: <Progress value={progress} className="mt-2" /> },
     { label: 'Tổng nhiệm vụ', value: String(tasks.length) },
     { label: 'Đã hoàn thành', value: String(done) },
-    { label: 'Quá hạn', value: String(overdue), danger: overdue > 0 },
+    { label: 'Nhiệm vụ quá hạn', value: String(overdue), danger: overdue > 0 },
   ];
 
   return (
     <div className="flex flex-col gap-5">
-      <Button variant="ghost" className="w-fit -ml-2" onClick={() => navigate('/user/projects')}>
+      <Button variant="ghost" className="w-fit -ml-2" onClick={() => navigate(projectBase)}>
         <ChevronLeft className="h-4 w-4" /> Danh sách dự án
       </Button>
 
@@ -265,11 +268,14 @@ export function ProjectDetailPage() {
         <div className="flex min-w-0 items-start gap-3">
           <ProjectColorBar color={project.color} className="mt-1 h-10 w-2" />
           <div className="min-w-0">
-            <h1 className="text-2xl font-bold tracking-tight">{project.name}</h1>
+            <h1 className="workspace-title">{project.name}</h1>
             <div className="mt-2 flex flex-wrap items-center gap-1.5">
               <Badge tone="muted">{project.code}</Badge>
               <ProjectStatusBadge status={project.status} />
               <PriorityBadge priority={project.priority} showDot />
+              {projectDue.tone === 'overdue' && (
+                <Badge tone="destructive">Hạn dự án: {projectDue.text}</Badge>
+              )}
             </div>
           </div>
         </div>
@@ -366,13 +372,13 @@ export function ProjectDetailPage() {
       {/* Tabs */}
       <Tabs<DetailTab>
         value={effectiveTab}
-        onChange={setTab}
+        onChange={(next) => setSearchParams({ tab: next }, { replace: true })}
         tabs={visibleTabs}
       />
 
       {effectiveTab === 'overview' && (
         <div className="grid grid-cols-1 gap-4 lg:grid-cols-3">
-          <Card className="lg:col-span-2">
+          <Card className={isMember ? "lg:col-span-2" : "lg:col-span-3"}>
             <CardHeader>
               <CardTitle>Mô tả</CardTitle>
             </CardHeader>
@@ -395,14 +401,14 @@ export function ProjectDetailPage() {
                   <dt className="text-muted-foreground">Ngày kết thúc</dt>
                   <dd className="mt-0.5 font-medium">{fmtDate(project.endDate)}</dd>
                 </div>
-                <div>
+                {isMember && <div>
                   <dt className="text-muted-foreground">Ngân sách</dt>
                   <dd className="mt-0.5 font-medium">{fmtCoin(project.budget)}</dd>
-                </div>
+                </div>}
               </dl>
             </CardContent>
           </Card>
-          <Card>
+          {isMember && <Card>
             <CardHeader>
               <CardTitle>Thành viên ({members.length})</CardTitle>
             </CardHeader>
@@ -425,7 +431,7 @@ export function ProjectDetailPage() {
                 </Button>
               )}
             </CardContent>
-          </Card>
+          </Card>}
         </div>
       )}
 

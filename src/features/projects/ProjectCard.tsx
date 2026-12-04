@@ -1,4 +1,5 @@
-import { useNavigate } from 'react-router-dom';
+import { Link, useMatch, useNavigate } from 'react-router-dom';
+import type { CSSProperties } from 'react';
 import {
   Archive, ArchiveRestore, CalendarDays, MoreVertical, Pencil, Trash2, UserPlus, Users,
 } from 'lucide-react';
@@ -9,10 +10,9 @@ import { Badge, PriorityBadge, ProjectStatusBadge } from '../../components/ui/ba
 import { Dropdown, DropdownItem, DropdownSeparator } from '../../components/ui/dropdown';
 import { Progress } from '../../components/ui/progress';
 import { AvatarStack } from '../../components/ui/avatar';
-import { dueLabel } from '../../lib/format';
 import { cn } from '../../lib/utils';
 import type { Project, User } from '../../types';
-import { DUE_TONE_CLASS } from './helpers';
+import { DUE_TONE_CLASS, projectDueLabel } from './helpers';
 
 export function ProjectCard({
   project,
@@ -37,24 +37,25 @@ export function ProjectCard({
 }) {
   const { state } = useApp();
   const navigate = useNavigate();
+  const projectBase = useMatch('/admin/*') ? '/admin/projects' : '/user/projects';
   const progress = projectProgress(state.tasks, project.id);
   const manager = userById(state.users, project.managerId);
   const members = project.memberIds
     .map((id) => userById(state.users, id))
     .filter((u): u is User => Boolean(u));
-  const due = dueLabel(project.endDate, project.status === 'completed' ? 'done' : undefined);
+  const due = projectDueLabel(project);
   const archived = project.status === 'archived';
 
   return (
     <Card
-      onClick={() => navigate(`/user/projects/${project.id}`)}
-      className="cursor-pointer transition-shadow hover:shadow-lift"
+      onClick={() => navigate(`${projectBase}/${project.id}`)}
+      className="workspace-project-card card-hover cursor-pointer"
+      style={{ '--project-color': project.color } as CSSProperties}
     >
-      <div className="h-1.5 rounded-t-lg" style={{ backgroundColor: project.color }} />
       <CardContent className="flex flex-col gap-3 p-5 pt-4">
         <div className="flex items-start justify-between gap-2">
           <div className="min-w-0">
-            <h3 className="truncate text-base font-semibold">{project.name}</h3>
+            <h3 className="truncate text-lg font-semibold tracking-tight"><Link to={`${projectBase}/${project.id}`} onClick={(e) => e.stopPropagation()} className="hover:text-primary">{project.name}</Link></h3>
             <div className="mt-1.5 flex flex-wrap items-center gap-1.5">
               <Badge tone="muted">{project.code}</Badge>
               <ProjectStatusBadge status={project.status} />
@@ -64,7 +65,7 @@ export function ProjectCard({
           {(canEdit || deleteMode !== 'none') && (
             <div onClick={(e) => e.stopPropagation()}>
               <Dropdown
-                align="right"
+                align="right" floating
                 trigger={
                   <Button variant="ghost" size="icon" aria-label="Tùy chọn dự án">
                     <MoreVertical className="h-4 w-4" />

@@ -10,7 +10,7 @@ import { Checkbox } from '../../components/ui/controls';
 import { toast } from '../../components/ui/toast';
 import { dueLabel } from '../../lib/format';
 import { cn } from '../../lib/utils';
-import { dueToneClass } from './helpers';
+import { dueToneClass, needsTaskResponse } from './helpers';
 
 const DECLINE_REASON_SUGGESTIONS = ['Bệnh', 'Chấn thương', 'Nhiều việc — không làm hết'];
 
@@ -21,13 +21,10 @@ export function MyTaskRow({ task, onOpen }: { task: Task; onOpen: () => void }) 
   const due = dueLabel(task.dueDate, task.status);
   const isDone = task.status === 'done';
   const isPendingReview = task.status === 'in_review';
-  const isDeclined = Boolean(task.declinedBy);
-  // Chỉ hiện nút phản hồi với task đang chờ nhận (todo). Đổi trạng thái bằng
-  // cách khác (tick/kéo/drawer) cũng tính là đã phản hồi → ẩn 2 nút.
-  const showResponse = task.status === 'todo';
-  // Leader/Admin được hoàn thành trực tiếp; thành viên tick thì gửi chờ duyệt
-  // (guard chỉ chặn chuyển ra khỏi "Chờ duyệt", nên tick thẳng sang "done"
-  // trước đây đã bỏ qua bước duyệt).
+  const response = task.responses?.[me.id];
+  const isDeclined = response?.status === 'declined' || (!task.responses && task.declinedBy === me.id);
+  const declineMessage = response?.reason ?? task.declinedReason;
+  const showResponse = needsTaskResponse(task, me.id);
   const canCompleteDirectly = !!project && canManageTaskForProject(project, me);
   const [declineOpen, setDeclineOpen] = useState(false);
   const [declineReason, setDeclineReason] = useState('');
@@ -58,12 +55,13 @@ export function MyTaskRow({ task, onOpen }: { task: Task; onOpen: () => void }) 
     <>
       <div
         onClick={onOpen}
-        className="flex cursor-pointer items-center gap-3 rounded-lg border bg-card p-3 shadow-soft transition-shadow hover:shadow-lift"
+        className="flex cursor-pointer flex-wrap items-center gap-3 rounded-lg border bg-card p-3 shadow-soft transition-shadow hover:shadow-lift"
       >
         <Checkbox
+          label={isPendingReview ? 'Chờ duyệt' : isDone ? 'Mở lại nhiệm vụ' : 'Đánh dấu đã thực hiện'}
           checked={isDone || isPendingReview}
           indeterminate={isPendingReview}
-          disabled={isPendingReview || isDeclined}
+          disabled={isPendingReview || isDeclined || (isDone && !canCompleteDirectly)}
           onChange={async () => {
             if (isPendingReview || isDeclined) return;
             if (isDone) {
@@ -76,8 +74,9 @@ export function MyTaskRow({ task, onOpen }: { task: Task; onOpen: () => void }) 
             if (ok) toast(canCompleteDirectly ? 'Hoàn thành nhiệm vụ' : 'Đã gửi chờ duyệt', task.title);
           }}
         />
-        <div className="min-w-0 flex-1">
-          <p className={cn('truncate text-sm font-medium', isDone && 'text-muted-foreground line-through')}>{task.title}</p>
+        <div className="min-w-0 flex-1 basis-[78%] sm:basis-0">
+          <button type="button" onClick={(e) => { e.stopPropagation(); onOpen(); }}
+            className={cn('max-w-full truncate text-left text-sm font-semibold hover:text-primary', isDone && 'text-muted-foreground line-through')}>{task.title}</button>
           <p className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-muted-foreground">
             <span className="font-mono">{task.code}</span>
             <span>{project?.name ?? '—'}</span>
@@ -85,21 +84,19 @@ export function MyTaskRow({ task, onOpen }: { task: Task; onOpen: () => void }) 
             {isPendingReview && <TaskStatusBadge status="in_review" />}
             {isDeclined && <Badge tone="destructive">Đã từ chối</Badge>}
           </p>
-          {isDeclined && task.declinedReason && (
-            <p className="mt-1 truncate text-xs text-destructive">Lý do: {task.declinedReason}</p>
+          {isDeclined && declineMessage && (
+            <p className="mt-1 truncate text-xs text-destructive">Lý do: {declineMessage}</p>
           )}
         </div>
         {showResponse && (
           <div className="flex shrink-0 items-center gap-1.5" onClick={(e) => e.stopPropagation()}>
             <Button size="sm" onClick={accept}>Thực hiện</Button>
-            {!isDeclined && (
-              <Button size="sm" variant="outline" onClick={() => { setDeclineReason(''); setDeclineError(''); setDeclineOpen(true); }}>
-                Từ chối
-              </Button>
-            )}
+            <Button size="sm" variant="outline" onClick={() => { setDeclineReason(''); setDeclineError(''); setDeclineOpen(true); }}>
+              Từ chối
+            </Button>
           </div>
         )}
-        <span className={cn('hidden shrink-0 text-xs sm:block', dueToneClass[due.tone])}>{due.text}</span>
+        <span className={cn('ml-auto shrink-0 text-xs', dueToneClass[due.tone])}>{due.text}</span>
       </div>
 
       <Dialog open={declineOpen} onClose={() => setDeclineOpen(false)}>
@@ -125,7 +122,7 @@ export function MyTaskRow({ task, onOpen }: { task: Task; onOpen: () => void }) 
           </label>
           <Textarea
             id={`decline-reason-${task.id}`}
-            value={declineReason}
+            maxLength={500} value={declineReason}
             onChange={(e) => { setDeclineReason(e.target.value); setDeclineError(''); }}
             placeholder="VD: Đang ốm, không làm kịp tuần này..."
             rows={3}

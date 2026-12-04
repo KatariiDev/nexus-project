@@ -84,7 +84,7 @@ export interface AppState {
 export type Action =
   | { type: 'SET_THEME'; theme: 'light' | 'dark' }
   | { type: 'TOGGLE_SIDEBAR' }
-  | { type: 'PROJECT_ADD'; project: Project }
+  | { type: 'PROJECT_ADD'; project: Project; inviteeIds?: string[] }
   | { type: 'PROJECT_UPDATE'; project: Project }
   | { type: 'PROJECT_DELETE'; id: string }
   | { type: 'PROJECT_JOIN_REQUEST'; projectId: string }
@@ -98,7 +98,6 @@ export type Action =
   | { type: 'TASK_DELETE'; id: string }
   | { type: 'TASK_MOVE'; id: string; status: Task['status'] }
   | { type: 'TASK_DECLINE'; id: string; reason: string }
-  | { type: 'TASK_AUTO_ACCEPT'; id: string }
   | { type: 'CHECKLIST_TOGGLE'; id: string }
   | { type: 'CHECKLIST_ADD'; id: string; taskId: string; title: string }
   | { type: 'CHECKLIST_DELETE'; id: string }
@@ -188,6 +187,7 @@ function reducer(state: AppState, action: RichAction): AppState {
         ...state,
         authed: true,
         loading: false,
+        configError: false,
         workspace: action.bundle.workspace,
         workspaces: action.bundle.workspaces,
         users: action.bundle.users,
@@ -302,10 +302,10 @@ function reducer(state: AppState, action: RichAction): AppState {
         status: action.status,
         updatedAt: new Date().toISOString(),
         completedAt: action.status === 'done' ? new Date().toISOString() : undefined,
-        // Task rời khỏi 'todo': từ chối không còn ý nghĩa.
-        ...(action.status !== 'todo'
-          ? { declinedBy: undefined, declinedReason: undefined, declinedAt: undefined }
-          : {}),
+        responses: task.assigneeIds.includes(state.currentUserId) && ['in_progress', 'in_review', 'done'].includes(action.status)
+          && !task.responses?.[state.currentUserId]
+          ? { ...task.responses, [state.currentUserId]: { status: 'accepted' } }
+          : task.responses,
       };
       return {
         ...state,
@@ -319,27 +319,12 @@ function reducer(state: AppState, action: RichAction): AppState {
         ...state,
         tasks: state.tasks.map((t) =>
           t.id === action.id
-            ? { ...t, declinedBy: state.currentUserId, declinedReason: action.reason, declinedAt: now, updatedAt: now }
+            ? {
+                ...t, declinedBy: state.currentUserId, declinedReason: action.reason, declinedAt: now, updatedAt: now,
+                responses: { ...t.responses, [state.currentUserId]: { status: 'declined', reason: action.reason, at: now } },
+              }
             : t,
         ),
-        activityLogs: withLog(state.activityLogs, action.log),
-      };
-    }
-    case 'TASK_AUTO_ACCEPT': {
-      const task = state.tasks.find((t) => t.id === action.id);
-      if (!task) return state;
-      const updated: Task = {
-        ...task,
-        status: 'in_progress',
-        updatedAt: new Date().toISOString(),
-        completedAt: undefined,
-        declinedBy: undefined,
-        declinedReason: undefined,
-        declinedAt: undefined,
-      };
-      return {
-        ...state,
-        tasks: state.tasks.map((t) => (t.id === action.id ? updated : t)),
         activityLogs: withLog(state.activityLogs, action.log),
       };
     }
@@ -411,36 +396,6 @@ interface AppContextValue {
 
 const AppContext = createContext<AppContextValue | null>(null);
 
-/** Sau 12h kể từ lúc giao mà không phản hồi thì mặc định task được thực hiện. */
-const AUTO_ACCEPT_MS = 12 * 60 * 60 * 1000;
-
-/** Task đang chờ phản hồi đã quá 12h kể từ lúc giao. */
-function findAutoAcceptTasks(tasks: Task[], now = Date.now()): Task[] {
-  return tasks.filter(
-    (t) =>
-      t.status === 'todo' &&
-      t.assignedAt &&
-      !t.declinedBy &&
-      t.assigneeIds.length > 0 &&
-      now - new Date(t.assignedAt).getTime() > AUTO_ACCEPT_MS,
-  );
-}
-
-/**
- * Chạy kiểm tra tự động nhận. Lũy đẳng: task đã sang 'in_progress' thì lần
- * sau không khớp nữa. Dừng ở lỗi đầu tiên để không spam toast.
- */
-export async function runAutoAcceptCheck(
-  tasks: Task[],
-  dispatch: (a: Action) => Promise<boolean>,
-): Promise<void> {
-  const overdue = findAutoAcceptTasks(tasks);
-  for (const t of overdue) {
-    const ok = await dispatch({ type: 'TASK_AUTO_ACCEPT', id: t.id });
-    if (!ok) break;
-  }
-}
-
 export function AppProvider({ children }: { children: React.ReactNode }) {
   const [state, baseDispatch] = useReducer(reducer, undefined, emptyState);
   const stateRef = useRef(state);
@@ -505,7 +460,8 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     const ctx = ctxRef.current;
     if (!ctx) return;
     const sb = getSupabase();
-    const bundle = await loadWorkspaceData(sb, ctx.userId, ctx.workspaceId);
+    const isSuperAdmin = Boolean(stateRef.current.users.find((u) => u.id === ctx.userId)?.isSuperAdmin);
+    const bundle = await loadWorkspaceData(sb, ctx.userId, ctx.workspaceId, isSuperAdmin);
 
     // Đồng bộ tên hiển thị & avatar Discord vào user hiện tại trong bundle.users
     let discordUsername: string | null = null;
@@ -700,6 +656,8 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       .on('postgres_changes', { event: '*', schema: 'public', table: 'notifications' }, scheduleRefresh)
       .on('postgres_changes', { event: '*', schema: 'public', table: 'projects' }, scheduleRefresh)
       .on('postgres_changes', { event: '*', schema: 'public', table: 'tasks' }, scheduleRefresh)
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'project_members' }, scheduleRefresh)
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'task_assignees' }, scheduleRefresh)
       .on('postgres_changes', { event: '*', schema: 'public', table: 'activity_logs' }, scheduleRefresh)
       .on('postgres_changes', { event: '*', schema: 'public', table: 'documents' }, scheduleRefresh)
       .on('postgres_changes', { event: '*', schema: 'public', table: 'workspace_members' }, scheduleRefresh)
@@ -858,7 +816,7 @@ function assertProjectMembership(state: AppState, action: Action): void {
   // thành viên chỉ được đổi nhiệm vụ được giao cho mình.
   if (action.type === 'TASK_MOVE' && !isLeader) {
     const task = state.tasks.find((t) => t.id === action.id);
-    if (task && !task.assigneeIds.includes(state.currentUserId)) {
+    if (!task || !task.assigneeIds.includes(state.currentUserId) || action.status === 'done') {
       throw new Error('Chỉ Chủ dự án hoặc Admin mới được đổi trạng thái nhiệm vụ của người khác.');
     }
   }
@@ -962,21 +920,19 @@ function assertMemberPermission(state: AppState, action: Action): void {
       assertProjectMembership(stateRef.current, action);
       const enriched = await persistAction(getSupabase(), ctx, stateRef.current, action);
       baseDispatch(enriched);
+      if (action.type === 'PROJECT_ADD' || action.type === 'PROJECT_REQUEST_REVIEW') void refresh().catch((e) => console.error('Không tải lại được workspace:', e));
       return true;
     } catch (e) {
       toast('Không thể lưu thay đổi', e instanceof Error ? e.message : 'Đã xảy ra lỗi.', 'error');
       return false;
     }
-  }, []);
-
-  // Tự động nhận task sau 12h không phản hồi — chạy khi dữ liệu thay đổi
-  // (tải xong, realtime cập nhật, hoặc chính lần tự nhận trước đó đổi trạng thái).
-  useEffect(() => {
-    if (state.tasks.length === 0) return;
-    void runAutoAcceptCheck(state.tasks, dispatch);
-  }, [state.tasks, dispatch]);
+  }, [refresh]);
 
   const signOut = useCallback(async () => {
+    if (!isSupabaseConfigured) {
+      baseDispatch({ type: 'SESSION_END' });
+      return;
+    }
     try {
       await getSupabase().auth.signOut();
     } catch {

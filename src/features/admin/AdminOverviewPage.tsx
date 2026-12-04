@@ -18,7 +18,7 @@ import { requestName } from './adminHelpers';
 // Màu biểu đồ — khớp với Tổng quan bên user (DashboardPage).
 const PROJECT_PIE_COLORS: Record<ProjectStatus, string> = {
   planning: '#94A3B8',
-  active: '#4F46E5',
+  active: '#208172',
   paused: '#F59E0B',
   completed: '#22C55E',
   archived: '#64748B',
@@ -26,7 +26,7 @@ const PROJECT_PIE_COLORS: Record<ProjectStatus, string> = {
 
 const TASK_PIE_COLORS: Record<TaskStatus, string> = {
   todo: '#94A3B8',
-  in_progress: '#4F46E5',
+  in_progress: '#208172',
   in_review: '#F59E0B',
   done: '#22C55E',
 };
@@ -41,7 +41,7 @@ const CHART_TOOLTIP_STYLE = {
 export function AdminOverviewPage() {
   const { state } = useApp();
   const navigate = useNavigate();
-  const pending = state.projectRequests.filter((r) => r.status === 'pending' && r.type !== 'join_project');
+  const pending = state.projectRequests.filter((r) => r.status === 'pending' && r.type !== 'join_project' && r.type !== 'invite_member');
   const overdue = state.tasks.filter((t) => {
     if (t.status === 'done' || !t.dueDate) return false;
     return new Date(t.dueDate) < new Date(new Date().toDateString());
@@ -117,7 +117,7 @@ export function AdminOverviewPage() {
 
   return (
     <div className="flex flex-col gap-6">
-      <PageHeader title="Tổng quan quản trị" desc="Tình hình workspace trong một cái nhìn" />
+      <PageHeader title="Tổng quan quản trị" desc="Theo dõi phê duyệt, tiến độ và nhiệm vụ quá hạn trong workspace." />
       <div className="grid grid-cols-2 gap-4 xl:grid-cols-4">
         {cards.map((c) => (
           <Card
@@ -126,7 +126,7 @@ export function AdminOverviewPage() {
             onClick={c.to ? () => navigate(c.to as string) : undefined}
           >
             <CardContent className="p-5">
-              <p className="text-3xl font-bold">{c.value}</p>
+              <p className="workspace-stat-value">{c.value}</p>
               <p className="mt-1 text-sm text-muted-foreground">{c.label}</p>
             </CardContent>
           </Card>
@@ -147,7 +147,7 @@ export function AdminOverviewPage() {
               <>
                 <ResponsiveContainer width="100%" height={180}>
                   <PieChart>
-                    <Pie data={projectStatusData} dataKey="value" nameKey="name" innerRadius={52} outerRadius={80} paddingAngle={3} strokeWidth={0}>
+                    <Pie isAnimationActive={false} data={projectStatusData} dataKey="value" nameKey="name" innerRadius={52} outerRadius={80} paddingAngle={3} strokeWidth={0}>
                       {projectStatusData.map((d) => (
                         <Cell key={d.name} fill={d.color} />
                       ))}
@@ -182,7 +182,7 @@ export function AdminOverviewPage() {
               <>
                 <ResponsiveContainer width="100%" height={180}>
                   <PieChart>
-                    <Pie data={taskStatusData} dataKey="value" nameKey="name" innerRadius={52} outerRadius={80} paddingAngle={3} strokeWidth={0}>
+                    <Pie isAnimationActive={false} data={taskStatusData} dataKey="value" nameKey="name" innerRadius={52} outerRadius={80} paddingAngle={3} strokeWidth={0}>
                       {taskStatusData.map((d) => (
                         <Cell key={d.name} fill={d.color} />
                       ))}
@@ -218,11 +218,11 @@ export function AdminOverviewPage() {
             Xem tất cả <ArrowRight className="h-4 w-4" />
           </Button>
         </CardHeader>
-        <CardContent className="p-0">
+        <CardContent className="overflow-x-auto p-0">
           {rankedProjects.length === 0 ? (
             <p className="px-5 py-8 text-center text-sm text-muted-foreground">Chưa có dự án nào.</p>
           ) : (
-            <table className="w-full text-sm">
+            <table className="w-full min-w-[34rem] text-sm">
               <thead>
                 <tr className="border-b text-left text-xs text-muted-foreground">
                   <th className="w-10 px-5 py-2.5 font-medium">#</th>
@@ -236,7 +236,7 @@ export function AdminOverviewPage() {
                 {rankedProjects.map((r, i) => (
                   <tr
                     key={r.project.id}
-                    onClick={() => navigate(`/user/projects/${r.project.id}`)}
+                    onClick={() => navigate(`/admin/projects/${r.project.id}`)}
                     className="cursor-pointer border-b last:border-0 hover:bg-accent/50"
                   >
                     <td className="px-5 py-3 font-semibold">{i + 1}</td>
@@ -278,7 +278,7 @@ export function AdminOverviewPage() {
               <ul className="flex flex-col gap-2">
                 {attentionProjects.map((a) => (
                   <li key={a.project.id} className="flex items-center justify-between gap-2 rounded-lg border px-4 py-2.5 text-sm">
-                    <button onClick={() => navigate(`/user/projects/${a.project.id}`)} className="min-w-0 flex-1 text-left">
+                    <button onClick={() => navigate(`/admin/projects/${a.project.id}`)} className="min-w-0 flex-1 text-left">
                       <span className="block truncate font-medium hover:underline">{a.project.name}</span>
                       <span className="text-xs text-muted-foreground">{a.total} nhiệm vụ</span>
                     </button>

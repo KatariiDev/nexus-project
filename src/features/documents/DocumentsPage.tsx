@@ -14,7 +14,7 @@ import { toast } from '../../components/ui/toast';
 import { timeAgo, fmtDate, formatBytes } from '../../lib/format';
 import {
   PROJECT_DOC_ACCEPT, PROJECT_DOC_MAX_BYTES,
-  getProjectDocumentUrl, uploadProjectDocumentFile,
+  getProjectDocumentUrl, uploadProjectDocumentFile, removeProjectDocumentFile,
 } from '../../lib/db';
 import type { Document } from '../../types';
 import { cn } from '../../lib/utils';
@@ -109,10 +109,12 @@ export function ProjectDocuments({ projectId }: { projectId: string }) {
     }
     if (form?.mode === 'create') {
       const ok = await dispatch({ type: 'DOC_ADD', title: t, content, projectId });
-      if (ok) toast('Đã tạo tài liệu', `Tài liệu "${t}" đã được tạo.`);
+      if (!ok) return;
+      toast('Đã tạo tài liệu', `Tài liệu "${t}" đã được tạo.`);
     } else if (form?.doc) {
       const ok = await dispatch({ type: 'DOC_UPDATE', id: form.doc.id, title: t, content });
-      if (ok) toast('Đã cập nhật tài liệu', `Tài liệu "${t}" đã được lưu.`);
+      if (!ok) return;
+      toast('Đã cập nhật tài liệu', `Tài liệu "${t}" đã được lưu.`);
     }
     setForm(null);
   }
@@ -120,7 +122,8 @@ export function ProjectDocuments({ projectId }: { projectId: string }) {
   async function handleDelete() {
     if (!deleting) return;
     const ok = await dispatch({ type: 'DOC_DELETE', id: deleting.id });
-    if (ok) toast('Đã xóa tài liệu', `Tài liệu "${deleting.title}" đã bị xóa.`);
+    if (!ok) return;
+    toast('Đã xóa tài liệu', `Tài liệu "${deleting.title}" đã bị xóa.`);
     if (viewId === deleting.id) setViewId(null);
     setDeleteId(null);
   }
@@ -129,7 +132,11 @@ export function ProjectDocuments({ projectId }: { projectId: string }) {
     if (!doc.fileUrl) return;
     try {
       const url = await getProjectDocumentUrl(doc.fileUrl);
-      window.open(url, '_blank', 'noopener');
+      const download = document.createElement('a');
+      download.href = url;
+      download.target = '_blank';
+      download.rel = 'noopener';
+      download.click();
     } catch (e) {
       toast('Không tải được tệp', e instanceof Error ? e.message : 'Đã xảy ra lỗi.', 'error');
     }
@@ -137,7 +144,8 @@ export function ProjectDocuments({ projectId }: { projectId: string }) {
 
   async function uploadFiles(files: FileList | File[]) {
     const list = Array.from(files);
-    if (list.length === 0) return;
+    if (list.length === 0 || uploading) return;
+    const workspaceId = state.projects.find((p) => p.id === projectId)?.workspaceId ?? state.workspace.id;
     setUploading(true);
     let done = 0;
     for (const file of list) {
@@ -150,8 +158,8 @@ export function ProjectDocuments({ projectId }: { projectId: string }) {
         continue;
       }
       try {
-        const uploaded = await uploadProjectDocumentFile(state.workspace.id, projectId, file);
-        await dispatch({
+        const uploaded = await uploadProjectDocumentFile(workspaceId, projectId, file);
+        const saved = await dispatch({
           type: 'DOC_ADD',
           title: file.name,
           content: '',
@@ -161,7 +169,8 @@ export function ProjectDocuments({ projectId }: { projectId: string }) {
           fileSize: uploaded.size,
           fileType: uploaded.type,
         });
-        done += 1;
+        if (saved) done += 1;
+        else await removeProjectDocumentFile(uploaded.path);
       } catch (e) {
         toast('Không tải lên được', e instanceof Error ? e.message : `"${file.name}" lỗi.`, 'error');
       }

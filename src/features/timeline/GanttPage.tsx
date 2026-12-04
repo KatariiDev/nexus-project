@@ -150,7 +150,7 @@ export function GanttPage() {
         title="Timeline"
         desc="Biểu đồ Gantt: tiến độ nhiệm vụ trên trục thời gian và quan hệ phụ thuộc"
         actions={
-          <div className="flex items-center gap-2">
+          <div className="flex flex-wrap items-center gap-2">
             <Tabs<Scale>
               tabs={[
                 { value: 'day', label: 'Ngày' },
@@ -206,7 +206,7 @@ export function GanttPage() {
       ) : (
         <div className="flex overflow-hidden rounded-lg border bg-card shadow-soft">
           {/* Cột trái: danh sách nhiệm vụ */}
-          <div className="w-56 shrink-0 border-r sm:w-72">
+          <div className="w-28 shrink-0 border-r sm:w-56 lg:w-72">
             <div className="flex h-10 items-center border-b bg-muted/40 px-4 text-xs font-semibold text-muted-foreground" style={{ height: HEADER_H }}>
               Nhiệm vụ
             </div>
@@ -224,7 +224,7 @@ export function GanttPage() {
             ))}
           </div>
           {/* Cột phải: timeline */}
-          <div className="flex-1 overflow-x-auto">
+          <div className="min-w-0 flex-1 overflow-x-auto" role="region" aria-label="Trục thời gian nhiệm vụ" tabIndex={0}>
             <div className="relative" style={{ width: timelineWidth }}>
               {/* Header mốc thời gian */}
               <div className="relative border-b bg-muted/40" style={{ height: HEADER_H }}>

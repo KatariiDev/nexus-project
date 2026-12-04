@@ -1,4 +1,5 @@
 import { useMemo, useState } from 'react';
+import { useSearchParams } from 'react-router-dom';
 import { CheckCircle2, XCircle, Inbox, ClipboardList, ShieldCheck } from 'lucide-react';
 import { useApp } from '../../store/AppContext';
 import { PageHeader, EmptyState } from '../../components/ui/feedback';
@@ -34,17 +35,20 @@ export function ApprovalsPage() {
   const [note, setNote] = useState('');
   const [busy, setBusy] = useState(false);
   // Yêu cầu đang xem chi tiết (bấm vào box) — xem xong mới Duyệt/Từ chối.
-  const [selected, setSelected] = useState<ProjectRequest | null>(null);
+  const [params, setParams] = useSearchParams();
+  const selected = state.projectRequests.find((request) => request.id === params.get('request')
+    && request.type !== 'invite_member' && request.type !== 'join_project');
+  const setSelected = (request: ProjectRequest | null) => setParams(request ? { request: request.id } : {}, { replace: true });
 
   // Đơn xin tham gia dự án (`join_project`) do Leader duyệt trong tab Hoạt động,
   // không hiện ở trang Phê duyệt của Admin.
   const pending = useMemo(
-    () => state.projectRequests.filter((r) => r.status === 'pending' && r.type !== 'join_project')
+    () => state.projectRequests.filter((r) => r.status === 'pending' && r.type !== 'join_project' && r.type !== 'invite_member')
       .sort((a, b) => +new Date(b.createdAt) - +new Date(a.createdAt)),
     [state.projectRequests],
   );
   const done = useMemo(
-    () => state.projectRequests.filter((r) => r.status !== 'pending' && r.type !== 'join_project')
+    () => state.projectRequests.filter((r) => r.status !== 'pending' && r.type !== 'join_project' && r.type !== 'invite_member')
       .sort((a, b) => +new Date(b.createdAt) - +new Date(a.createdAt)),
     [state.projectRequests],
   );
@@ -62,7 +66,9 @@ export function ApprovalsPage() {
     setBusy(true);
     void dispatch({ type: 'PROJECT_REQUEST_REVIEW', id: r.id, approve: true })
       .then((ok) => {
-        if (ok) toast('Đã duyệt yêu cầu', requestName(r, state));
+        if (!ok) return;
+        setSelected(null);
+        toast('Đã duyệt yêu cầu', requestName(r, state));
       })
       .finally(() => setBusy(false));
   };
@@ -118,16 +124,10 @@ export function ApprovalsPage() {
               {r.reviewNote ? <p className="mt-1 text-muted-foreground">Lý do: {r.reviewNote}</p> : null}
             </div>
           )}
-          {r.status === 'pending' && (
-            <div className="flex gap-2" onClick={(e) => e.stopPropagation()}>
-              <Button size="sm" onClick={() => approve(r)} disabled={busy}>
-                <CheckCircle2 className="h-4 w-4" /> Duyệt
-              </Button>
-              <Button size="sm" variant="outline" onClick={() => setRejectTarget(r)} disabled={busy}>
-                <XCircle className="h-4 w-4" /> Từ chối
-              </Button>
-            </div>
-          )}
+          <Button size="sm" variant="outline" className="w-fit" onClick={(e) => {
+            e.stopPropagation();
+            setSelected(r);
+          }}>Xem chi tiết</Button>
         </CardContent>
       </Card>
     );
@@ -315,11 +315,8 @@ export function ApprovalsPage() {
                     <XCircle className="h-4 w-4" /> Từ chối
                   </Button>
                   <Button
-                    onClick={() => {
-                      approve(selected);
-                      setSelected(null);
-                    }}
-                    disabled={busy}
+                    onClick={() => approve(selected)}
+                    loading={busy}
                   >
                     <CheckCircle2 className="h-4 w-4" /> Duyệt
                   </Button>
