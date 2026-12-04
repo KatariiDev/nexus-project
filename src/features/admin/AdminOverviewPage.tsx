@@ -1,7 +1,7 @@
 import { useMemo } from 'react';
-import { useNavigate } from 'react-router-dom';
+import { Link, useNavigate } from 'react-router-dom';
 import { Cell, Pie, PieChart, ResponsiveContainer, Tooltip } from 'recharts';
-import { ArrowRight } from 'lucide-react';
+import { AlertTriangle, ArrowRight, Briefcase, ClipboardCheck, Users } from 'lucide-react';
 import { projectProgress, useApp } from '../../store/AppContext';
 import { PageHeader } from '../../components/ui/feedback';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '../../components/ui/card';
@@ -17,18 +17,18 @@ import { requestName } from './adminHelpers';
 
 // Màu biểu đồ — khớp với Tổng quan bên user (DashboardPage).
 const PROJECT_PIE_COLORS: Record<ProjectStatus, string> = {
-  planning: '#94A3B8',
-  active: '#208172',
-  paused: '#F59E0B',
-  completed: '#22C55E',
+  planning: 'var(--chart-neutral)',
+  active: 'var(--chart-active)',
+  paused: 'var(--chart-warning)',
+  completed: 'var(--chart-success)',
   archived: '#64748B',
 };
 
 const TASK_PIE_COLORS: Record<TaskStatus, string> = {
-  todo: '#94A3B8',
-  in_progress: '#208172',
-  in_review: '#F59E0B',
-  done: '#22C55E',
+  todo: 'var(--chart-neutral)',
+  in_progress: 'var(--chart-active)',
+  in_review: 'var(--chart-warning)',
+  done: 'var(--chart-success)',
 };
 
 const CHART_TOOLTIP_STYLE = {
@@ -48,11 +48,11 @@ export function AdminOverviewPage() {
   });
 
   const cards = [
-    { label: 'Yêu cầu chờ duyệt', value: pending.length, tone: 'warning' as const, to: '/admin/approvals' },
-    { label: 'Thành viên', value: state.users.length, tone: 'info' as const, to: '/admin/users' },
-    { label: 'Dự án', value: state.projects.length, tone: 'primary' as const, to: '/admin/projects' },
+    { label: 'Yêu cầu chờ duyệt', value: pending.length, icon: ClipboardCheck, color: 'bg-warning/10 text-warning', to: '/admin/approvals' },
+    { label: 'Thành viên', value: state.users.length, icon: Users, color: 'bg-accent text-accent-foreground', to: '/admin/users' },
+    { label: 'Dự án', value: state.projects.length, icon: Briefcase, color: 'bg-primary/10 text-primary', to: '/admin/projects' },
     // Không còn trang Nhiệm vụ riêng — card này chỉ hiển thị số, không điều hướng.
-    { label: 'Nhiệm vụ quá hạn', value: overdue.length, tone: 'destructive' as const, to: undefined },
+    { label: 'Nhiệm vụ quá hạn', value: overdue.length, icon: AlertTriangle, color: 'bg-destructive/10 text-destructive', to: undefined },
   ];
 
   // Biểu đồ phân bổ trạng thái dự án.
@@ -122,12 +122,20 @@ export function AdminOverviewPage() {
         {cards.map((c) => (
           <Card
             key={c.label}
-            className={c.to ? 'cursor-pointer transition-shadow hover:shadow-lift' : undefined}
-            onClick={c.to ? () => navigate(c.to as string) : undefined}
+            className={c.to ? 'card-hover' : undefined}
           >
-            <CardContent className="p-5">
+            <CardContent className="flex h-full flex-col items-start justify-between gap-4 p-4 sm:p-5">
+              <div className="flex w-full items-start justify-between gap-1.5">
+                {c.to ? (
+                  <Link to={c.to} className="flex min-w-0 items-center gap-1.5 text-sm font-medium leading-snug hover:text-primary">
+                    {c.label} <ArrowRight className="hidden h-3.5 w-3.5 shrink-0 sm:block" />
+                  </Link>
+                ) : <p className="text-sm font-medium leading-snug text-muted-foreground">{c.label}</p>}
+                <span className={cn('flex h-8 w-8 shrink-0 items-center justify-center rounded-lg', c.color)}>
+                  <c.icon className="h-4 w-4" aria-hidden="true" />
+                </span>
+              </div>
               <p className="workspace-stat-value">{c.value}</p>
-              <p className="mt-1 text-sm text-muted-foreground">{c.label}</p>
             </CardContent>
           </Card>
         ))}
